@@ -261,11 +261,11 @@ func dropThinkingEdits(b Body) {
 // SanitizeTools fixes draft-04 relics in MCP tool schemas. Claude Code converts them before
 // sending first-party but skips that when a custom base URL is set, so the API rejects the
 // request: in draft 2020-12 exclusiveMinimum/exclusiveMaximum are numbers, not booleans.
-// Only tools that actually change are re-encoded.
-func SanitizeTools(b Body) {
+// Only tools that actually change are re-encoded. It reports whether anything changed.
+func SanitizeTools(b Body) bool {
 	var tools []json.RawMessage
 	if json.Unmarshal(b["tools"], &tools) != nil {
-		return
+		return false
 	}
 	changed := false
 	for i, raw := range tools {
@@ -286,6 +286,7 @@ func SanitizeTools(b Body) {
 	if changed {
 		b["tools"] = encodeArray(tools)
 	}
+	return changed
 }
 
 func sanitizeSchema(node any) (changed bool) {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,4 +80,29 @@ func ReadLog(since time.Time) ([]Decision, error) {
 		f.Close()
 	}
 	return out, nil
+}
+
+// DebugEnabled reports whether D1_DEBUG is set.
+func DebugEnabled() bool { return os.Getenv("D1_DEBUG") != "" }
+
+// DebugPath is where debug lines go. It sits beside the decision log and is owner-only.
+func DebugPath() string { return filepath.Join(filepath.Dir(LogPath), "debug.log") }
+
+// Debugf appends a timestamped line to the debug log when D1_DEBUG is set. It never writes
+// to the terminal, which belongs to the CLI being wrapped.
+func Debugf(format string, args ...any) {
+	if !DebugEnabled() {
+		return
+	}
+	logMu.Lock()
+	defer logMu.Unlock()
+	if os.MkdirAll(filepath.Dir(LogPath), dirMode) != nil {
+		return
+	}
+	f, err := os.OpenFile(DebugPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, args...))
 }

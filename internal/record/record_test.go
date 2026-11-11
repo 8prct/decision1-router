@@ -251,3 +251,21 @@ func TestLatestSession(t *testing.T) {
 		t.Errorf("latest = %q", got)
 	}
 }
+
+func TestDebugfOnlyWritesWhenEnabled(t *testing.T) {
+	isolate(t)
+	t.Setenv("D1_DEBUG", "")
+	Debugf("hidden %d", 1)
+	if _, err := os.Stat(DebugPath()); !os.IsNotExist(err) {
+		t.Fatal("debug log written without D1_DEBUG")
+	}
+	t.Setenv("D1_DEBUG", "1")
+	Debugf("shown %d", 2)
+	data, err := os.ReadFile(DebugPath())
+	if err != nil || !strings.Contains(string(data), "shown 2") {
+		t.Fatalf("debug log = %q, %v", data, err)
+	}
+	if info, _ := os.Stat(DebugPath()); info.Mode().Perm() != 0o600 {
+		t.Errorf("debug log mode = %o", info.Mode().Perm())
+	}
+}
