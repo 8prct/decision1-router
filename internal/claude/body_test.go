@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"d1router/internal/config"
+	"github.com/8prct/decision1-router/internal/config"
 )
 
 func mustParse(t *testing.T, raw string) Body {

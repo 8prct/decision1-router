@@ -10,12 +10,12 @@ import (
 	"regexp"
 	"strings"
 
-	"d1router/internal/config"
-	"d1router/internal/decision"
-	"d1router/internal/launch"
-	"d1router/internal/rawjson"
-	"d1router/internal/record"
-	"d1router/internal/route"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/launch"
+	"github.com/8prct/decision1-router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/record"
+	"github.com/8prct/decision1-router/internal/route"
 )
 
 // Env returns the environment Claude Code is launched with: pointed at the proxy, with

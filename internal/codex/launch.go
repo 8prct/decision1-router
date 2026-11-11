@@ -6,11 +6,11 @@ import (
 	"os/exec"
 	"strings"
 
-	"d1router/internal/config"
-	"d1router/internal/decision"
-	"d1router/internal/launch"
-	"d1router/internal/record"
-	"d1router/internal/route"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/launch"
+	"github.com/8prct/decision1-router/internal/record"
+	"github.com/8prct/decision1-router/internal/route"
 )
 
 const provider = "d1"

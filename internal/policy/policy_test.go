@@ -3,8 +3,8 @@ package policy
 import (
 	"testing"
 
-	"d1router/internal/config"
-	"d1router/internal/decision"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/decision"
 )
 
 func answer(tier string, confidence float64) *decision.Answer {

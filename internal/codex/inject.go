@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	"d1router/internal/rawjson"
-	"d1router/internal/record"
+	"github.com/8prct/decision1-router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/record"
 )
 
 // DecisionEvents builds the server-sent events for a short commentary message telling the

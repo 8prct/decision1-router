@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	"d1router/internal/config"
-	"d1router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/rawjson"
 )
 
 // Sentinel is the model id Codex sends when the user wants the turn routed.

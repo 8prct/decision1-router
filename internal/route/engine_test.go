@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"d1router/internal/config"
-	"d1router/internal/decision"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/decision"
 )
 
 type fakeAsker struct {

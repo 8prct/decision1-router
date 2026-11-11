@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
-	"d1router/internal/config"
-	"d1router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/rawjson"
 )
 
 // Sentinel is the model id offered as an extra row in Claude Code's /model picker. Claude

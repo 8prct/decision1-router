@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
-	"d1router/internal/config"
-	"d1router/internal/decision"
-	"d1router/internal/route"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/route"
 )
 
 // runRoute shows how one prompt would be routed. It writes nothing to the status directory

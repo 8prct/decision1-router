@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"d1router/internal/claude"
-	"d1router/internal/codex"
-	"d1router/internal/config"
-	"d1router/internal/record"
+	"github.com/8prct/decision1-router/internal/claude"
+	"github.com/8prct/decision1-router/internal/codex"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/record"
 )
 
 const usage = `d1 - route each coding-CLI turn to the cheapest model that can do it

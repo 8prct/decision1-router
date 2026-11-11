@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sync"
 
-	"d1router/internal/config"
-	"d1router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/rawjson"
 )
 
 type modelInfo struct {

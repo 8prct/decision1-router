@@ -9,9 +9,9 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"d1router/internal/config"
-	"d1router/internal/rawjson"
-	"d1router/internal/record"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/rawjson"
+	"github.com/8prct/decision1-router/internal/record"
 )
 
 func parse(t *testing.T, raw string) rawjson.Object {

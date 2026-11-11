@@ -1,4 +1,4 @@
-module d1router
+module github.com/8prct/decision1-router
 
 go 1.27.4
 

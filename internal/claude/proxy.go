@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"d1router/internal/config"
-	"d1router/internal/proxy"
-	"d1router/internal/record"
-	"d1router/internal/route"
+	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/proxy"
+	"github.com/8prct/decision1-router/internal/record"
+	"github.com/8prct/decision1-router/internal/route"
 )
 
 // DefaultUpstream is where Claude Code's requests go once routed.

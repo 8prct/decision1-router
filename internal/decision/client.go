@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"time"
 
-	"d1router/internal/config"
+	"github.com/8prct/decision1-router/internal/config"
 )
 
 // ErrUnauthorized means OpenRouter rejected the API key.
