@@ -3,10 +3,13 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
+	"d1router/internal/claude"
 	"d1router/internal/config"
+	"d1router/internal/record"
 )
 
 const usage = `d1 - route each coding-CLI turn to the cheapest model that can do it
@@ -34,6 +37,17 @@ func run(args []string) int {
 		return runConfig(args[1:])
 	case "route":
 		return runRoute(args[1:])
+	case "claude":
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "d1: %v\n", err)
+			return 1
+		}
+		return claude.Run(cfg, args[1:])
+	case "statusline":
+		stdin, _ := io.ReadAll(os.Stdin)
+		fmt.Println(record.RenderStatusLine(stdin, os.Getenv("D1_CHAIN_STATUSLINE")))
+		return 0
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
