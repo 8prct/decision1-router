@@ -1,0 +1,79 @@
+// Package route combines the classifier and the policy into one routing call.
+package route
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"d1router/internal/config"
+	"d1router/internal/decision"
+	"d1router/internal/policy"
+	"d1router/internal/record"
+)
+
+type Asker interface {
+	Ask(context.Context, decision.Input) (*decision.Answer, error)
+}
+
+type Engine struct {
+	Cfg    *config.Config
+	Asker  Asker     // nil means no classifier is configured
+	Stderr io.Writer // where the one-time rejected-key warning goes; nil discards it
+
+	warnKey sync.Once
+}
+
+type Outcome struct {
+	record.Decision
+	Answer *decision.Answer // nil when the classifier was skipped or failed
+	Err    error            // why the classifier gave no answer, if it was asked
+}
+
+// Route decides the tier for one fresh user turn. It never fails: a classifier that is
+// missing, slow, down or rejecting the key leaves the turn on the current tier. It does not
+// record anything; callers publish the outcome if they want it kept.
+func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string, contextTokens int) Outcome {
+	available := e.Cfg.Available()
+	out := Outcome{Decision: record.Decision{
+		At: time.Now(), CLI: cli, Session: session, Prompt: prompt,
+		CurrentTier: current, ContextTokens: contextTokens,
+	}}
+
+	// An explicit "use opus" needs no classification, so it costs no latency.
+	if e.Asker != nil && policy.DetectOverride(e.Cfg, prompt) == "" {
+		answer, err := e.Asker.Ask(ctx, decision.Input{
+			Prompt: prompt, CurrentTier: current, ContextTokens: contextTokens, Tiers: available,
+		})
+		if err != nil {
+			out.Err = err
+			if errors.Is(err, decision.ErrUnauthorized) && e.Stderr != nil {
+				e.warnKey.Do(func() {
+					fmt.Fprintln(e.Stderr, "[d1] OpenRouter rejected OPENROUTER_API_KEY; routing is off and turns stay on the current model")
+				})
+			}
+		} else if answer != nil {
+			out.Answer = answer
+			out.Recommended = answer.Tier
+			if answer.HasConfidence {
+				out.Confidence = &answer.Confidence
+			}
+			out.TaskComplexity = &answer.TaskComplexity
+			out.ReasoningRequired = &answer.ReasoningRequired
+			out.ToolComplexity = &answer.ToolComplexity
+			out.LatencyMS = answer.Latency.Milliseconds()
+			out.Cost = answer.Cost
+		}
+	}
+
+	result := policy.Decide(e.Cfg, policy.Input{
+		Prompt: prompt, Answer: out.Answer, Current: current,
+		Available: available, ContextTokens: contextTokens,
+	})
+	out.Tier, out.Reason = result.Tier, result.Reason
+	out.Model = e.Cfg.ModelFor(cli, result.Tier)
+	return out
+}

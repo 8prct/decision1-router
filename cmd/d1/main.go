@@ -32,6 +32,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "config":
 		return runConfig(args[1:])
+	case "route":
+		return runRoute(args[1:])
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
