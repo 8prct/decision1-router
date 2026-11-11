@@ -1,0 +1,159 @@
+// Package record publishes routing decisions: a per-session status file for the status line
+// and explain command, and an append-only log for stats.
+package record
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Decision is one routed turn.
+type Decision struct {
+	At      time.Time `json:"at"`
+	CLI     string    `json:"cli,omitempty"`
+	Session string    `json:"session,omitempty"`
+	Prompt  string    `json:"prompt,omitempty"`
+	Tier    string    `json:"tier,omitempty"`
+	Model   string    `json:"model,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
+	// Recommended is the classifier's raw tier before policy, "" when it gave none.
+	Recommended       string   `json:"recommended,omitempty"`
+	Confidence        *float64 `json:"confidence,omitempty"`
+	TaskComplexity    *float64 `json:"task_complexity,omitempty"`
+	ReasoningRequired *float64 `json:"reasoning_required,omitempty"`
+	ToolComplexity    *float64 `json:"tool_complexity,omitempty"`
+	ContextTokens     int      `json:"context_tokens"`
+	CurrentTier       string   `json:"current_tier,omitempty"`
+	LatencyMS         int64    `json:"latency_ms"`
+	Cost              float64  `json:"cost"`
+}
+
+// Status is the latest state of one session.
+type Status struct {
+	Manual bool `json:"manual,omitempty"`
+	Decision
+	History []Decision `json:"history,omitempty"`
+}
+
+// One file per session, so concurrent sessions never clobber each other. Status files hold
+// prompt text, so only the owner may read them.
+var StatusDir = filepath.Join(os.TempDir(), "d1-router")
+
+const (
+	dirMode      = 0o700
+	fileMode     = 0o600
+	historyLimit = 20
+	staleAfter   = 7 * 24 * time.Hour
+)
+
+var (
+	pruned    bool
+	unsafeIDs = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+)
+
+func statusFile(session string) string {
+	id := unsafeIDs.ReplaceAllString(session, "")
+	if id == "" {
+		return ""
+	}
+	return filepath.Join(StatusDir, id+".json")
+}
+
+// WriteDecision publishes a routed turn to the session's status file and the decision log.
+// Recording is cosmetic and must never interfere with a request, so failures are swallowed.
+func WriteDecision(session string, d Decision) {
+	status := Status{Decision: d}
+	if previous := ReadStatus(session); previous != nil {
+		status.History = previous.History
+	}
+	status.History = append(status.History, d)
+	if len(status.History) > historyLimit {
+		status.History = status.History[len(status.History)-historyLimit:]
+	}
+	writeStatus(session, status)
+	appendLog(d)
+}
+
+// WriteManual records that the user picked a model themselves, so routing is paused.
+func WriteManual(session string) {
+	writeStatus(session, Status{Manual: true, Decision: Decision{At: time.Now()}})
+}
+
+func writeStatus(session string, status Status) {
+	file := statusFile(session)
+	if file == "" {
+		return
+	}
+	data, err := json.Marshal(status)
+	if err != nil {
+		return
+	}
+	if os.MkdirAll(StatusDir, dirMode) != nil || os.Chmod(StatusDir, dirMode) != nil {
+		return
+	}
+	if os.WriteFile(file, data, fileMode) != nil {
+		return
+	}
+	os.Chmod(file, fileMode) // WriteFile's mode only applies on creation
+	if !pruned {
+		pruned = true
+		pruneStale(time.Now())
+	}
+}
+
+// ReadStatus returns the latest status for a session, or nil if there is none.
+func ReadStatus(session string) *Status {
+	file := statusFile(session)
+	if file == "" {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var status Status
+	if json.Unmarshal(data, &status) != nil {
+		return nil
+	}
+	return &status
+}
+
+// LatestSession is the session whose status changed most recently, or "".
+func LatestSession() string {
+	entries, err := os.ReadDir(StatusDir)
+	if err != nil {
+		return ""
+	}
+	var latest string
+	var newest time.Time
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		if info.ModTime().After(newest) {
+			newest, latest = info.ModTime(), strings.TrimSuffix(e.Name(), ".json")
+		}
+	}
+	return latest
+}
+
+func pruneStale(now time.Time) {
+	entries, err := os.ReadDir(StatusDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		if now.Sub(info.ModTime()) > staleAfter {
+			os.Remove(filepath.Join(StatusDir, e.Name()))
+		}
+	}
+}
