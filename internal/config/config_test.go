@@ -166,9 +166,14 @@ func TestAPIKeyPrecedence(t *testing.T) {
 		t.Errorf("user env file: got %q", got)
 	}
 
-	os.WriteFile(filepath.Join(cwd, ".env"), []byte("OPENROUTER_API_KEY=\"from-dotenv\"\n"), 0o600)
-	if got := APIKey(); got != "from-dotenv" {
-		t.Errorf(".env should beat user file and lose its quotes: got %q", got)
+	os.WriteFile(filepath.Join(cwd, ".env"), []byte("OPENROUTER_API_KEY=from-dotenv\n"), 0o600)
+	if got := APIKey(); got != "from-user" {
+		t.Errorf("a .env in the working directory must be ignored: got %q", got)
+	}
+
+	os.WriteFile(userEnv, []byte("OPENROUTER_API_KEY=\"quoted\"\n"), 0o600)
+	if got := APIKey(); got != "quoted" {
+		t.Errorf("quotes should be stripped: got %q", got)
 	}
 
 	t.Setenv("OPENROUTER_API_KEY", "from-process")

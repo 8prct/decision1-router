@@ -182,3 +182,19 @@ func TestStatusLineArgs(t *testing.T) {
 		t.Errorf("D1_NO_STATUSLINE should disable it, got %v", got)
 	}
 }
+
+// Claude Code runs whatever the settings file says, so it must never be written into a
+// directory someone else could have swapped in.
+func TestStatusLineArgsRefusesSymlinkedDir(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := StatusLineArgs(link, "/bin/d1"); got != nil {
+		t.Errorf("args = %v, want nil", got)
+	}
+	if _, err := os.Stat(filepath.Join(target, "claude-settings.json")); !os.IsNotExist(err) {
+		t.Error("settings were written through the symlink")
+	}
+}

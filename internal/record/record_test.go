@@ -239,6 +239,40 @@ func TestWriteDecisionSurvivesUnwritablePaths(t *testing.T) {
 	}
 }
 
+func TestStatusDirDefaultsToHome(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	if !strings.HasPrefix(StatusDir, home+string(filepath.Separator)) {
+		t.Errorf("StatusDir = %s, want a directory under %s", StatusDir, home)
+	}
+}
+
+// A status directory that is a symlink, as another user could plant in a shared /tmp, must
+// not be written through or pruned.
+func TestSymlinkedStatusDirIsRefused(t *testing.T) {
+	isolate(t)
+	target := t.TempDir()
+	os.Chmod(target, 0o755)
+	stale := filepath.Join(target, "victim.json")
+	os.WriteFile(stale, []byte("{}"), 0o644)
+	longAgo := time.Now().Add(-30 * 24 * time.Hour)
+	os.Chtimes(stale, longAgo, longAgo)
+	StatusDir = filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, StatusDir); err != nil {
+		t.Fatal(err)
+	}
+
+	WriteDecision("s1", sample(1))
+	if _, err := os.Stat(filepath.Join(target, "s1.json")); !os.IsNotExist(err) {
+		t.Error("status was written through the symlink")
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Error("a file behind the symlink was pruned")
+	}
+	if info, _ := os.Stat(target); info.Mode().Perm() == 0o700 {
+		t.Error("the symlink target was chmodded")
+	}
+}
+
 func TestLatestSession(t *testing.T) {
 	isolate(t)
 	if LatestSession() != "" {

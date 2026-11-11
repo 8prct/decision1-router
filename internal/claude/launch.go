@@ -194,7 +194,7 @@ func StatusLineArgs(dir, self string) []string {
 	settings := map[string]any{"statusLine": map[string]string{
 		"type": "command", "command": fmt.Sprintf("%q statusline", self),
 	}}
-	if os.MkdirAll(dir, 0o700) != nil {
+	if record.PrivateDir(dir) != nil {
 		return nil
 	}
 	file := filepath.Join(dir, "claude-settings.json")

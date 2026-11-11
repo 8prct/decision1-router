@@ -4,11 +4,13 @@ package record
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -41,8 +43,10 @@ type Status struct {
 }
 
 // One file per session, so concurrent sessions never clobber each other. Status files hold
-// prompt text, so only the owner may read them.
-var StatusDir = filepath.Join(os.TempDir(), "d1-router")
+// prompt text, so only the owner may read them. The directory also holds the settings file
+// Claude Code is launched with, so it lives under the user's home rather than a temp
+// directory that other users on the machine could create first.
+var StatusDir = filepath.Join(stateDir(), "sessions")
 
 const (
 	dirMode      = 0o700
@@ -100,7 +104,7 @@ func writeStatus(session string, status Status) {
 	if err != nil {
 		return
 	}
-	if os.MkdirAll(StatusDir, dirMode) != nil || os.Chmod(StatusDir, dirMode) != nil {
+	if PrivateDir(StatusDir) != nil {
 		return
 	}
 	// Written to a temp file and renamed, so the status line never reads a half-written file.
@@ -117,6 +121,26 @@ func writeStatus(session string, status Status) {
 		pruned = true
 		pruneStale(time.Now())
 	}
+}
+
+// PrivateDir creates dir if it is missing and makes it owner-only. It refuses a directory
+// that is a symlink or belongs to another user, since whoever controls it controls what
+// d1 later reads back and what Claude Code loads as settings.
+func PrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s belongs to another user", dir)
+	}
+	return os.Chmod(dir, dirMode)
 }
 
 // ReadStatus returns the latest status for a session, or nil if there is none.

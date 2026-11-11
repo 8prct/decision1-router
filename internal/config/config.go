@@ -179,17 +179,14 @@ func (c *Config) ModelFor(cli, tier string) string {
 
 const keyName = "OPENROUTER_API_KEY"
 
-// APIKey finds the OpenRouter key: process environment, then ./.env, then the user env file.
+// APIKey finds the OpenRouter key: process environment, then the user env file. A ./.env is
+// deliberately not read: a cloned repository could ship one, and its key would then have
+// every prompt classified under someone else's account.
 func APIKey() string {
 	if v := os.Getenv(keyName); v != "" {
 		return v
 	}
-	for _, file := range []string{".env", filepath.Join(userDir(), "env")} {
-		if v := keyFromFile(file); v != "" {
-			return v
-		}
-	}
-	return ""
+	return keyFromFile(filepath.Join(userDir(), "env"))
 }
 
 func keyFromFile(path string) string {

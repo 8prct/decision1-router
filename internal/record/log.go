@@ -25,9 +25,12 @@ const loggedPromptRunes = 200
 
 var logMu sync.Mutex
 
-func defaultLogPath() string {
+func defaultLogPath() string { return filepath.Join(stateDir(), "decisions.jsonl") }
+
+// stateDir is where d1 keeps everything it writes at runtime.
+func stateDir() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "d1-router", "decisions.jsonl")
+	return filepath.Join(home, ".local", "state", "d1-router")
 }
 
 func appendLog(d Decision) {
