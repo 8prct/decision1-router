@@ -6,12 +6,11 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"regexp"
-	"sort"
 	"strings"
 
 	"d1router/internal/config"
+	"d1router/internal/rawjson"
 )
 
 // Sentinel is the model id offered as an extra row in Claude Code's /model picker. Claude
@@ -21,72 +20,9 @@ const Sentinel = "d1-router"
 
 // Body is a request decoded one level deep. Values keep their original bytes, so anything
 // the proxy does not deliberately change (above all `messages`) goes upstream untouched.
-type Body map[string]json.RawMessage
+type Body = rawjson.Object
 
-func Parse(raw []byte) (Body, error) {
-	var b Body
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return nil, err
-	}
-	if b == nil {
-		return nil, errors.New("request body is not a JSON object")
-	}
-	return b, nil
-}
-
-// Encode writes the object without touching the bytes of any value. encoding/json would
-// compact and HTML-escape them.
-func (b Body) Encode() []byte { return encodeObject(b) }
-
-func encodeObject(m map[string]json.RawMessage) []byte {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var out bytes.Buffer
-	out.WriteByte('{')
-	for i, k := range keys {
-		if i > 0 {
-			out.WriteByte(',')
-		}
-		out.Write(marshal(k))
-		out.WriteByte(':')
-		out.Write(m[k])
-	}
-	out.WriteByte('}')
-	return out.Bytes()
-}
-
-func encodeArray(items []json.RawMessage) []byte {
-	var out bytes.Buffer
-	out.WriteByte('[')
-	for i, item := range items {
-		if i > 0 {
-			out.WriteByte(',')
-		}
-		out.Write(item)
-	}
-	out.WriteByte(']')
-	return out.Bytes()
-}
-
-// marshal encodes a value without HTML escaping.
-func marshal(v any) []byte {
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return []byte("null")
-	}
-	return bytes.TrimRight(out.Bytes(), "\n")
-}
-
-func (b Body) Model() string {
-	var model string
-	json.Unmarshal(b["model"], &model)
-	return model
-}
+func Parse(raw []byte) (Body, error) { return rawjson.Parse(raw) }
 
 // HasTools reports whether this is an agent request. Claude Code's own auxiliary calls
 // (titles, summaries) carry no tools array.
@@ -207,7 +143,7 @@ func ContextTokens(b Body) int { return len(b["messages"]) / 4 }
 // Code composes the body for the model it thinks it is talking to, so routing down to a
 // model without adaptive thinking while leaving `thinking` in place is a hard 400.
 func ApplyTier(b Body, tier config.Tier, model string) {
-	b["model"] = marshal(model)
+	b["model"] = rawjson.Marshal(model)
 	if !tier.Thinking {
 		delete(b, "thinking")
 		dropThinkingEdits(b)
@@ -220,7 +156,7 @@ func ApplyTier(b Body, tier config.Tier, model string) {
 				if len(oc) == 0 {
 					delete(b, "output_config")
 				} else {
-					b["output_config"] = encodeObject(oc)
+					b["output_config"] = rawjson.Object(oc).Encode()
 				}
 			}
 		}
@@ -253,8 +189,8 @@ func dropThinkingEdits(b Body) {
 	case len(kept) == 0:
 		delete(b, "context_management")
 	default:
-		cm["edits"] = encodeArray(kept)
-		b["context_management"] = encodeObject(cm)
+		cm["edits"] = rawjson.EncodeArray(kept)
+		b["context_management"] = rawjson.Object(cm).Encode()
 	}
 }
 
@@ -279,12 +215,12 @@ func SanitizeTools(b Body) bool {
 		if dec.Decode(&schema) != nil || !sanitizeSchema(schema) {
 			continue
 		}
-		tool["input_schema"] = marshal(schema)
-		tools[i] = encodeObject(tool)
+		tool["input_schema"] = rawjson.Marshal(schema)
+		tools[i] = rawjson.Object(tool).Encode()
 		changed = true
 	}
 	if changed {
-		b["tools"] = encodeArray(tools)
+		b["tools"] = rawjson.EncodeArray(tools)
 	}
 	return changed
 }

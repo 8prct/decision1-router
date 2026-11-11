@@ -13,6 +13,7 @@ import (
 	"d1router/internal/config"
 	"d1router/internal/decision"
 	"d1router/internal/launch"
+	"d1router/internal/rawjson"
 	"d1router/internal/record"
 	"d1router/internal/route"
 )
@@ -110,7 +111,7 @@ func RestoreSavedModel(path, previous string, had bool) bool {
 				return match
 			}
 			replaced = true
-			return append(sentinelValue.FindSubmatch(match)[1], marshal(previous)...)
+			return append(sentinelValue.FindSubmatch(match)[1], rawjson.Marshal(previous)...)
 		})
 	} else {
 		var err error
@@ -149,7 +150,7 @@ func withoutKey(raw []byte, drop string) ([]byte, error) {
 		}
 		first = false
 		out.WriteString("\n  ")
-		out.Write(marshal(key))
+		out.Write(rawjson.Marshal(key))
 		out.WriteString(": ")
 		if err := json.Indent(&out, value, "  ", "  "); err != nil {
 			return nil, err
@@ -197,7 +198,7 @@ func StatusLineArgs(dir, self string) []string {
 		return nil
 	}
 	file := filepath.Join(dir, "claude-settings.json")
-	if os.WriteFile(file, marshal(settings), 0o600) != nil {
+	if os.WriteFile(file, rawjson.Marshal(settings), 0o600) != nil {
 		return nil
 	}
 	return []string{"--settings", file}
