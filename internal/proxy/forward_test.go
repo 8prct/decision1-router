@@ -233,3 +233,28 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 		t.Error("proxy should stop listening after close")
 	}
 }
+
+func TestStatePassesFromRewriteToResponse(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer upstream.Close()
+	got := make(chan any, 2)
+	base := start(t, Hooks{
+		Rewrite: func(r *http.Request, body []byte) ([]byte, string) {
+			if r.URL.Path == "/tagged" {
+				SetState(r, "decision")
+			}
+			return body, upstream.URL
+		},
+		Response: func(r *http.Request, resp *http.Response) { got <- State(r) },
+	})
+	for _, path := range []string{"/tagged", "/plain"} {
+		resp, err := http.Get(base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	if first, second := <-got, <-got; first != "decision" || second != nil {
+		t.Errorf("state = %v, %v; want it scoped to its own request", first, second)
+	}
+}

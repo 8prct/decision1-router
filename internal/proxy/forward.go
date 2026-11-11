@@ -24,6 +24,24 @@ type Hooks struct {
 	Response func(r *http.Request, resp *http.Response)
 }
 
+type slotKey struct{}
+
+// SetState stores a value for this request that State returns later, so a Rewrite hook can
+// pass what it decided to the Response hook.
+func SetState(r *http.Request, v any) {
+	if slot, ok := r.Context().Value(slotKey{}).(*any); ok {
+		*slot = v
+	}
+}
+
+// State returns the value SetState stored for this request, or nil.
+func State(r *http.Request) any {
+	if slot, ok := r.Context().Value(slotKey{}).(*any); ok {
+		return *slot
+	}
+	return nil
+}
+
 // Headers that describe one hop and must not be copied to the next.
 var hopByHop = []string{
 	"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
@@ -67,6 +85,9 @@ func serve(h Hooks, w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// A per-request slot lets the Rewrite hook hand something to the Response hook.
+	var slot any
+	r = r.WithContext(context.WithValue(r.Context(), slotKey{}, &slot))
 	out, upstream := h.Rewrite(r, body)
 	target, err := url.Parse(upstream)
 	if err != nil {

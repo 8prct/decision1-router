@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"d1router/internal/claude"
+	"d1router/internal/codex"
 	"d1router/internal/config"
 	"d1router/internal/record"
 )
@@ -44,6 +45,13 @@ func run(args []string) int {
 			return 1
 		}
 		return claude.Run(cfg, args[1:])
+	case "codex":
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "d1: %v\n", err)
+			return 1
+		}
+		return codex.Run(cfg, args[1:])
 	case "statusline":
 		stdin, _ := io.ReadAll(os.Stdin)
 		fmt.Println(record.RenderStatusLine(stdin, os.Getenv("D1_CHAIN_STATUSLINE")))
