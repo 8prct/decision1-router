@@ -1,0 +1,138 @@
+# d1-router
+
+`d1` launches Claude Code or OpenAI Codex behind a small local proxy and routes each new turn to the cheapest model tier that can do it. The tier is chosen by [Microsoft-Decision-1](https://openrouter.ai/microsoft/microsoft-decision-1), called through OpenRouter.
+
+It is a Go port of the idea behind [jev-router](https://github.com/gargpratyush/jev-router), built to be owned and tuned: tiers, models, thresholds and the wording sent to the classifier all live in one config file.
+
+## How it works
+
+1. `d1 claude` or `d1 codex` starts a proxy on a random loopback port, points the real CLI at it, and adds a **D1 Router** row to the model picker.
+2. When a request carries that row's model id (`d1-router`) and opens a new user turn, the proxy asks Decision-1 which tier fits the prompt.
+3. A policy function turns the answer into a final tier (see [Policy](#policy)), the proxy rewrites `model`, and the response streams back unchanged.
+4. Follow-up requests in the same turn (tool calls) reuse that tier, so the model never changes mid-task.
+5. If the classifier is slow, down or rejects the key, the turn simply stays on the current model. Routing never blocks a turn.
+
+Your OpenRouter key pays only for the classification call. The work itself runs on your existing Claude and Codex logins; their auth headers are forwarded untouched.
+
+Picking any concrete model in the picker pauses routing until you select **D1 Router** again.
+
+## Install
+
+Requires Go 1.27 or later, plus `claude` and/or `codex` on your `PATH`. macOS and Linux only.
+
+```sh
+go build -o ~/.local/bin/d1 ./cmd/d1     # or: go install ./cmd/d1
+```
+
+Put your OpenRouter key where `d1` can find it. It looks in the process environment, then `./.env`, then `~/.config/d1-router/env`:
+
+```sh
+mkdir -p ~/.config/d1-router
+echo 'OPENROUTER_API_KEY=sk-or-...' > ~/.config/d1-router/env
+chmod 600 ~/.config/d1-router/env
+```
+
+Without a key, `d1 claude` and `d1 codex` print one line and start the CLI with no routing.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `d1 claude [args…]` | Launch Claude Code with routing. All arguments pass through. |
+| `d1 codex [args…]` | Launch Codex with routing. All arguments pass through. |
+| `d1 route "<prompt>"` | Show how a prompt would be routed, without launching anything or logging it. Flags: `--current <tier>`, `--context <tokens>`, `--cli claude\|codex`, `--json`. |
+| `d1 explain [session]` | Explain the latest routing decision (defaults to the most recent session). Inside Claude Code: `! d1 explain`. |
+| `d1 stats [--since 7d]` | Summarise logged decisions: tier mix, reasons, classifier latency and cost. `--since` takes days (`7d`) or hours (`12h`). |
+| `d1 config init` | Write the default config to the config path, for editing. |
+| `d1 config path` | Print the config path. |
+
+In Claude Code the status line shows the routed model and confidence, for example `claude-haiku-5-5 (p=0.91)`. If you already have a status line configured, `d1` keeps running it and prints its output on the next line. In Codex, each routed turn starts with a line such as `[d1] routed this turn to gpt-5.6-luna (classifier, confidence 0.91).`
+
+## Policy
+
+Applied in order to each new turn:
+
+1. **Override.** If the prompt says `use <alias>` or `switch to <alias>` (for example "use opus"), that tier wins and the classifier is not called.
+2. **No answer.** If the classifier fails or names an unknown tier, the current tier is kept.
+3. **Low confidence** (below `min_confidence`). A downgrade is refused; an upgrade is capped at `uncertain_ceiling`.
+4. **Cache guard.** A downgrade is skipped when the conversation is larger than `downgrade_max_context_tokens`, because switching models rebuilds the prompt cache.
+5. **Otherwise** the classifier's tier is used.
+
+The result is then clamped to the tiers that are available: the nearest stronger tier is preferred, and `long` is never stepped up into unless it was the target.
+
+## Configuration
+
+`~/.config/d1-router/config.toml` (override the location with `D1_CONFIG`). Every key is optional; anything left out keeps its default. Unknown keys are rejected so a typo cannot be silently ignored.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `classifier.model` | `microsoft/microsoft-decision-1` | Decision model id on OpenRouter. |
+| `classifier.endpoint` | `https://openrouter.ai/api/alpha/decisions` | Decisions API endpoint. |
+| `classifier.timeout_ms` | `1500` | Timeout per attempt. |
+| `classifier.deadline_ms` | `3000` | Limit for the whole routing call, including a retry. |
+| `classifier.max_retries` | `1` | Retries on network errors, 429 and 5xx. A rejected key is never retried. |
+| `policy.min_confidence` | `0.3` | Below this, downgrades are refused and upgrades capped. |
+| `policy.uncertain_ceiling` | `balanced` | Highest tier a low-confidence upgrade may reach. |
+| `policy.downgrade_max_context_tokens` | `20000` | Largest conversation in which a downgrade is still allowed. |
+| `policy.default_tier` | `strong` | Tier used until a conversation's first routing decision. |
+| `policy.allow_long` | `false` | Whether the `long` tier may be chosen. It can bill extra usage. |
+| `log.log_prompts` | `true` | Store the first 200 characters of each prompt in the decision log. |
+| `tiers.<name>.claude` / `.codex` | see below | Model id the tier maps to for each CLI. |
+| `tiers.<name>.thinking` / `.effort` | see below | Whether the Claude model accepts `thinking` and `effort`; unsupported fields are stripped from the request. |
+| `tiers.<name>.aliases` | see below | Names that trigger an override ("use haiku"). |
+| `tiers.<name>.what` / `.signals` / `.not_for` | see `d1 config init` | Description of the tier sent to the classifier. |
+| `questions.tier` | see `d1 config init` | Instruction for the tier choice. |
+| `questions.task_complexity`, `.reasoning_required`, `.tool_complexity` | see `d1 config init` | Instructions for the three 0–1 scores shown by `explain` and `route`. They do not affect routing. |
+
+Default tiers:
+
+| Tier | Claude Code | Codex | thinking / effort | Aliases |
+|---|---|---|---|---|
+| `fast` | `claude-haiku-5-5` | `gpt-5.6-luna` | no / no | haiku, fast, luna |
+| `balanced` | `claude-sonnet-5-5` | `gpt-5.6-terra` | yes / yes | sonnet, balanced, terra |
+| `strong` | `claude-opus-5-5` | `gpt-5.6-sol` | yes / yes | opus, strong, sol |
+| `long` | `claude-fable-5-2` | `gpt-6-astra` | yes / yes | fable, long, astra |
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `OPENROUTER_API_KEY` | Key for the classifier. |
+| `D1_CONFIG` | Path to the config file. |
+| `D1_DEBUG` | Append one line per routing decision, and the model the API reports serving, to `~/.local/state/d1-router/debug.log`. |
+| `D1_DUMP` | A path prefix; each routed request body is written to `<prefix>.<unix-ms>.json`. Use it when a CLI update changes the request format. |
+| `D1_NO_STATUSLINE` | Do not install the Claude Code status line. |
+| `ANTHROPIC_BASE_URL` | If already set, it is used as the upstream for Claude Code instead of `api.anthropic.com`. |
+
+## Tuning
+
+1. Try prompts with `d1 route "…"`. It prints the recommended tier, confidence, per-tier probabilities and latency, and writes nothing.
+2. Edit `config.toml` (`d1 config init` creates it) and run the same prompts again.
+3. After real use, `d1 stats --since 7d` shows how often each tier was picked, how often routing held back and why, classifier latency, and cost.
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `~/.config/d1-router/config.toml` | Configuration. |
+| `~/.config/d1-router/env` | API key. |
+| `~/.local/state/d1-router/decisions.jsonl` | Decision log read by `d1 stats`. Rotated to `.1` past 10 MB. |
+| `~/.local/state/d1-router/debug.log` | Debug lines, when `D1_DEBUG` is set. |
+| `$TMPDIR/d1-router/<session>.json` | Latest status per session, read by the status line and `d1 explain`. Removed after 7 days. |
+
+All of these are readable only by you.
+
+## Limitations
+
+- The text of each new prompt is sent to OpenRouter and Microsoft for classification. Tool output and earlier conversation are not.
+- Claude Code's and Codex's request formats are not public contracts. A CLI update can stop new turns from being recognised, in which case every turn runs on `policy.default_tier` until the detection is updated. `D1_DUMP` captures what the CLI now sends.
+- If `d1 claude` is killed outright, `d1-router` can be left saved as the default model in `~/.claude/settings.json`; the next `d1 claude` removes it.
+- Decision-1 only sees the prompt, not your codebase, so it judges difficulty from the wording of the request.
+
+## Development
+
+```sh
+go vet ./... && go test -race ./...
+```
+
+Tests use local fakes and make no network calls.
