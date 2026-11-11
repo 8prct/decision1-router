@@ -1,0 +1,69 @@
+# d1-router configuration. Every key is optional; anything left out keeps the built-in default.
+
+[classifier]
+model = "microsoft/microsoft-decision-1"
+endpoint = "https://openrouter.ai/api/alpha/decisions"
+timeout_ms = 1500   # per attempt
+deadline_ms = 3000  # whole routing call, including a retry
+max_retries = 1
+
+[policy]
+# Below this confidence a downgrade is refused and an upgrade is capped at uncertain_ceiling.
+min_confidence = 0.3
+uncertain_ceiling = "balanced"
+# Switching models rebuilds the prompt cache, so a downgrade only pays off in a small conversation.
+downgrade_max_context_tokens = 20000
+# Tier used until the first routing decision of a conversation.
+default_tier = "strong"
+# The long tier can bill extra usage, so it is opt-in.
+allow_long = false
+
+[log]
+# Store the first 200 characters of each prompt in the decision log.
+log_prompts = true
+
+[tiers.fast]
+claude = "claude-haiku-5-5"
+codex = "gpt-5.6-luna"
+thinking = false
+effort = false
+aliases = ["haiku", "fast", "luna"]
+what = "Trivial, mechanical, or purely factual work."
+signals = ["Rename, reformat, comment, or run one obvious command"]
+not_for = "Design judgement or multi-file reasoning."
+
+[tiers.balanced]
+claude = "claude-sonnet-5-5"
+codex = "gpt-5.6-terra"
+thinking = true
+effort = true
+aliases = ["sonnet", "balanced", "terra"]
+what = "Ordinary day-to-day engineering with a clear, bounded shape."
+signals = ["Implement a specified function, test existing behaviour, or fix an understood local bug"]
+not_for = "Open-ended architecture, subtle concurrency, or unknown-cause debugging."
+
+[tiers.strong]
+claude = "claude-opus-5-5"
+codex = "gpt-5.6-sol"
+thinking = true
+effort = true
+aliases = ["opus", "strong", "sol"]
+what = "Hard reasoning, ambiguity, or high blast radius."
+signals = ["Unknown-cause debugging, cross-module design, security, auth, concurrency, or migrations"]
+not_for = "Routine work with a clear implementation."
+
+[tiers.long]
+claude = "claude-fable-5-2"
+codex = "gpt-6-astra"
+thinking = true
+effort = true
+aliases = ["fable", "long", "astra"]
+what = "Very large or long-running work beyond a normal focused session."
+signals = ["Whole-repo migration, unusually large context, or multi-hour autonomous execution"]
+not_for = "Anything a strong model can finish in one focused session."
+
+[questions]
+tier = "Pick the cheapest tier that can fully complete this coding request in one pass, without retrying on a stronger tier. Judge required reasoning, not requested reply length."
+task_complexity = "How complex is the coding task overall, including ambiguity, scope, and blast radius?"
+reasoning_required = "How much reasoning is required to complete the request correctly in one pass?"
+tool_complexity = "How complex is the tool use required, from no tools to many coordinated or stateful operations?"
