@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -267,5 +268,30 @@ func TestDebugfOnlyWritesWhenEnabled(t *testing.T) {
 	}
 	if info, _ := os.Stat(DebugPath()); info.Mode().Perm() != 0o600 {
 		t.Errorf("debug log mode = %o", info.Mode().Perm())
+	}
+}
+
+func TestConcurrentWritesKeepEveryDecision(t *testing.T) {
+	isolate(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			WriteDecision("s1", sample(i))
+			ReadStatus("s1")
+		}(i)
+	}
+	wg.Wait()
+	s := ReadStatus("s1")
+	if s == nil || len(s.History) != 16 {
+		t.Fatalf("history = %d entries, want all 16; concurrent requests must not lose decisions", len(s.History))
+	}
+	if n := len(logLines(t)); n != 16 {
+		t.Errorf("log lines = %d", n)
+	}
+	entries, _ := os.ReadDir(StatusDir)
+	if len(entries) != 1 {
+		t.Errorf("leftover temp files: %v", entries)
 	}
 }

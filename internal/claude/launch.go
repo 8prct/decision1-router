@@ -243,7 +243,9 @@ func Run(cfg *config.Config, args []string) int {
 	env := Env(port, os.Environ())
 	if self, err := os.Executable(); err == nil {
 		if flags := StatusLineArgs(record.StatusDir, self); flags != nil {
-			args = append(args, flags...)
+			// Before the user's arguments: a flag placed after a subcommand such as
+			// `mcp list` would be parsed as that subcommand's own option.
+			args = append(flags, args...)
 			home, _ := os.UserHomeDir()
 			cwd, _ := os.Getwd()
 			// The user's own status line keeps running: `d1 statusline` calls it and

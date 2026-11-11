@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +52,9 @@ const (
 )
 
 var (
+	// statusMu serialises status updates: requests for one session arrive concurrently, and
+	// each update reads the previous history before writing.
+	statusMu  sync.Mutex
 	pruned    bool
 	unsafeIDs = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 )
@@ -66,6 +70,8 @@ func statusFile(session string) string {
 // WriteDecision publishes a routed turn to the session's status file and the decision log.
 // Recording is cosmetic and must never interfere with a request, so failures are swallowed.
 func WriteDecision(session string, d Decision) {
+	statusMu.Lock()
+	defer statusMu.Unlock()
 	status := Status{Decision: d}
 	if previous := ReadStatus(session); previous != nil {
 		status.History = previous.History
@@ -80,6 +86,8 @@ func WriteDecision(session string, d Decision) {
 
 // WriteManual records that the user picked a model themselves, so routing is paused.
 func WriteManual(session string) {
+	statusMu.Lock()
+	defer statusMu.Unlock()
 	writeStatus(session, Status{Manual: true, Decision: Decision{At: time.Now()}})
 }
 
@@ -95,10 +103,16 @@ func writeStatus(session string, status Status) {
 	if os.MkdirAll(StatusDir, dirMode) != nil || os.Chmod(StatusDir, dirMode) != nil {
 		return
 	}
-	if os.WriteFile(file, data, fileMode) != nil {
+	// Written to a temp file and renamed, so the status line never reads a half-written file.
+	tmp := file + ".tmp"
+	if os.WriteFile(tmp, data, fileMode) != nil {
 		return
 	}
-	os.Chmod(file, fileMode) // WriteFile's mode only applies on creation
+	os.Chmod(tmp, fileMode) // WriteFile's mode only applies on creation
+	if os.Rename(tmp, file) != nil {
+		os.Remove(tmp)
+		return
+	}
 	if !pruned {
 		pruned = true
 		pruneStale(time.Now())
