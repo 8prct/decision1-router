@@ -1,0 +1,149 @@
+package record
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFormatExplanationEmptyAndManual(t *testing.T) {
+	if got := FormatExplanation(nil); got != "d1-router: no routing decision has been recorded for this session." {
+		t.Errorf("got %q", got)
+	}
+	if got := FormatExplanation(&Status{Manual: true}); got != "d1-router: routing is paused because you selected a model manually." {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFormatExplanationFull(t *testing.T) {
+	d := Decision{
+		CLI: "claude", Prompt: "find out why the auth service deadlocks under load and fix it properly",
+		Tier: "balanced", Model: "claude-sonnet-5-5", Reason: "low-confidence-capped", Recommended: "strong",
+		Confidence: ptr(0.2), TaskComplexity: ptr(0.71), ReasoningRequired: ptr(0.8), ToolComplexity: ptr(0.333),
+		ContextTokens: 4200, CurrentTier: "fast", LatencyMS: 140,
+	}
+	out := FormatExplanation(&Status{Decision: d})
+	for _, want := range []string{
+		"D1 Router", "find out why the auth service", "Current tier: fast", "Context tokens: 4200",
+		"Task complexity     0.71", "Reasoning required  0.80", "Tool complexity     0.33",
+		"Recommended tier: strong", "Selected model: claude-sonnet-5-5", "Confidence: 20%",
+		"Decision: low confidence; upgrade capped",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("explanation lacks %q:\n%s", want, out)
+		}
+	}
+	width := -1
+	for _, line := range strings.Split(out, "\n") {
+		if n := len([]rune(line)); width == -1 {
+			width = n
+		} else if n != width {
+			t.Fatalf("box lines differ in width (%d vs %d): %q\n%s", n, width, line, out)
+		}
+	}
+}
+
+func TestFormatExplanationWithoutClassifier(t *testing.T) {
+	out := FormatExplanation(&Status{Decision: Decision{
+		Prompt: "x", Tier: "strong", Model: "claude-opus-5-5", Reason: "classifier-unavailable/no-change", CurrentTier: "strong",
+	}})
+	for _, want := range []string{"Task complexity     n/a", "Recommended tier: none", "Confidence: n/a", "Decision: classifier unavailable; held"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("explanation lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestDecisionLabels(t *testing.T) {
+	cases := map[string]string{
+		"override":                                    "you named the model in the prompt",
+		"override+unavailable":                        "you named the model in the prompt",
+		"classifier-unavailable/no-change":            "classifier unavailable; held",
+		"low-confidence-no-downgrade/no-change":       "low confidence; downgrade refused",
+		"low-confidence-capped":                       "low confidence; upgrade capped",
+		"downgrade-not-worth-cache-rebuild/no-change": "downgrade skipped to keep the prompt cache",
+		"classifier+unavailable":                      "nearest available tier",
+		"classifier":                                  "classifier recommendation",
+		"classifier/no-change":                        "classifier recommendation",
+	}
+	for reason, want := range cases {
+		if got := decisionLabel(reason); got != want {
+			t.Errorf("decisionLabel(%q) = %q, want %q", reason, got, want)
+		}
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	var ds []Decision
+	add := func(cli, tier, current, reason string, latency int64, conf *float64, cost float64) {
+		ds = append(ds, Decision{CLI: cli, Tier: tier, CurrentTier: current, Reason: reason, LatencyMS: latency, Confidence: conf, Cost: cost})
+	}
+	add("claude", "fast", "strong", "classifier", 100, ptr(0.9), 0.00001)
+	add("claude", "fast", "fast", "classifier/no-change", 200, ptr(0.8), 0.00001)
+	add("claude", "balanced", "fast", "classifier", 300, ptr(0.7), 0.00001)
+	add("claude", "strong", "balanced", "classifier", 400, ptr(0.6), 0.00001)
+	add("codex", "strong", "strong", "classifier/no-change", 500, ptr(0.5), 0.00001)
+	add("codex", "strong", "strong", "classifier-unavailable/no-change", 0, nil, 0)
+	add("codex", "strong", "strong", "classifier-unavailable/no-change", 0, nil, 0)
+	add("claude", "strong", "fast", "override", 0, nil, 0)
+	add("claude", "balanced", "fast", "low-confidence-capped", 600, ptr(0.2), 0.00001)
+	add("claude", "strong", "strong", "downgrade-not-worth-cache-rebuild/no-change", 1000, ptr(0.9), 0.00001)
+
+	s := Summarize(ds)
+	if s.Total != 10 || s.ClassifierFailures != 2 || s.Changed != 5 {
+		t.Errorf("total %d, failures %d, changed %d", s.Total, s.ClassifierFailures, s.Changed)
+	}
+	if s.ByTier["fast"] != 2 || s.ByTier["balanced"] != 2 || s.ByTier["strong"] != 6 {
+		t.Errorf("by tier = %v", s.ByTier)
+	}
+	if s.ByCLI["claude"] != 7 || s.ByCLI["codex"] != 3 {
+		t.Errorf("by cli = %v", s.ByCLI)
+	}
+	if s.ByReason["classifier"] != 5 || s.ByReason["classifier-unavailable"] != 2 || s.ByReason["override"] != 1 ||
+		s.ByReason["low-confidence-capped"] != 1 || s.ByReason["downgrade-not-worth-cache-rebuild"] != 1 {
+		t.Errorf("by reason = %v", s.ByReason)
+	}
+	// Seven classified turns: latencies 100,200,300,400,500,600,1000.
+	if s.LatencyP50MS != 400 || s.LatencyP95MS != 1000 {
+		t.Errorf("p50 %d, p95 %d", s.LatencyP50MS, s.LatencyP95MS)
+	}
+	if diff := s.TotalCost - 0.00007; diff > 1e-12 || diff < -1e-12 {
+		t.Errorf("total cost = %v", s.TotalCost)
+	}
+	if diff := s.MeanConfidence - (0.9+0.8+0.7+0.6+0.5+0.2+0.9)/7; diff > 1e-9 || diff < -1e-9 {
+		t.Errorf("mean confidence = %v", s.MeanConfidence)
+	}
+
+	out := FormatSummary(s)
+	for _, want := range []string{"10 routed turns", "fast", "strong", "60%", "classifier-unavailable", "p50 400 ms", "p95 1000 ms", "$0.000070", "5 of 10"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("summary lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSummarizeEmpty(t *testing.T) {
+	if got := FormatSummary(Summarize(nil)); got != "No routing decisions recorded yet." {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestParseSince(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	cases := map[string]time.Time{
+		"7d":  now.Add(-7 * 24 * time.Hour),
+		"12h": now.Add(-12 * time.Hour),
+		"":    {},
+	}
+	for in, want := range cases {
+		got, err := ParseSince(in, now)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("ParseSince(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"week", "7", "-3d", "0x1h", "d"} {
+		if _, err := ParseSince(bad, now); err == nil {
+			t.Errorf("ParseSince(%q) should fail", bad)
+		}
+	}
+}

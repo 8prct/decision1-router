@@ -2,10 +2,12 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"d1router/internal/claude"
 	"d1router/internal/codex"
@@ -52,6 +54,15 @@ func run(args []string) int {
 			return 1
 		}
 		return codex.Run(cfg, args[1:])
+	case "explain":
+		session := record.LatestSession()
+		if len(args) > 1 {
+			session = args[1]
+		}
+		fmt.Println(record.FormatExplanation(record.ReadStatus(session)))
+		return 0
+	case "stats":
+		return runStats(args[1:])
 	case "statusline":
 		stdin, _ := io.ReadAll(os.Stdin)
 		fmt.Println(record.RenderStatusLine(stdin, os.Getenv("D1_CHAIN_STATUSLINE")))
@@ -98,4 +109,24 @@ func runConfig(args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "usage: d1 config init|path")
 	return 2
+}
+
+func runStats(args []string) int {
+	fs := flag.NewFlagSet("stats", flag.ContinueOnError)
+	since := fs.String("since", "", "only count decisions newer than this, e.g. 7d or 12h")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cutoff, err := record.ParseSince(*since, time.Now())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "d1: %v\n", err)
+		return 2
+	}
+	decisions, err := record.ReadLog(cutoff)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "d1: %v\n", err)
+		return 1
+	}
+	fmt.Println(record.FormatSummary(record.Summarize(decisions)))
+	return 0
 }
