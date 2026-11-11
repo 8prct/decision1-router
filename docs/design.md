@@ -1,13 +1,14 @@
 # d1-router design
 
+This is the reference for how `d1` behaves internally. The [README](../README.md) covers usage and [SECURITY.md](../SECURITY.md) the security model.
 
-### Decided by the user
+### Scope
 - Wrap **both** Claude Code and Codex.
 - Classifier: `microsoft/microsoft-decision-1` through OpenRouter.
 - Language: **Go**.
 - First version includes: editable config file, status line + explain, decision log + stats, dry-run route command.
 
-### My calls (not discussed; say so if any is wrong)
+### Design decisions
 - **One binary with subcommands** rather than separate `*-claude` / `*-codex` executables: `d1 claude [args…]`, `d1 codex [args…]`, `d1 route "<prompt>"`, `d1 explain [session]`, `d1 stats`, `d1 statusline`, `d1 config init|path`. Everything after `claude`/`codex` passes through to the real CLI.
 - **Decision-1 picks a tier, config maps tier to model.** jev lets the classifier pick among exact model IDs from the live account catalog. Here the four tiers are `fast`, `balanced`, `strong`, `long`, shared by both CLIs, and `config.toml` says which model each tier means per CLI. Simpler, and it puts model choice in the user's hands.
 - **macOS/Linux only.** No Windows `.cmd` shim handling.
@@ -62,13 +63,13 @@ Every result is clamped to available tiers: prefer the nearest stronger tier, ne
 
 **Codex specifics (ported from jev `src/codex-proxy.mjs`):** upstream is `https://chatgpt.com/backend-api/codex` when the path matches `/models` or the request has a `chatgpt-account-id` header, else `https://api.openai.com/v1`. The `/models` response gets a `d1-router` entry prepended (cloned from the balanced model's entry, `display_name` "D1 Router", `visibility: "list"`, `priority: 0`, `upgrade: null`) and is cached for effort clamping: if `reasoning.effort` is not in the routed model's `supported_reasoning_levels`, set it to that model's `default_reasoning_level`. On a routed 2xx SSE response, inject three events after the first SSE event (`response.output_item.added`, `response.output_text.delta`, `response.output_item.done`, a `commentary`-phase assistant message) reading `[d1] routed this turn to <model> (<reason>, confidence 0.NN).`
 
-**Launch (Claude):** resolve `claude` on PATH; start proxy; set `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`, `ANTHROPIC_CUSTOM_MODEL_OPTION=d1-router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_NAME=D1 Router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION=Route each turn to the cheapest model that can do it`, `ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES=thinking,adaptive_thinking,interleaved_thinking,effort,max_effort`, `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`, and `ANTHROPIC_MODEL=d1-router` unless already set. Append `--settings <tmpfile>` containing `{"statusLine":{"type":"command","command":"\"<d1 path>\" statusline"}}` unless `D1_NO_STATUSLINE` is set; export the user's original status-line command as `D1_CHAIN_STATUSLINE`. On exit, if `~/.claude/settings.json` has `"model": "d1-router"`, restore the value captured at launch.
+**Launch (Claude):** resolve `claude` on PATH; start proxy; set `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`, `ANTHROPIC_CUSTOM_MODEL_OPTION=d1-router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_NAME=D1 Router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION=Route each turn to the cheapest model that can do it`, `ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES=thinking,adaptive_thinking,interleaved_thinking,effort,max_effort`, `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`, and `ANTHROPIC_MODEL=d1-router` unless already set. Prepend `--settings ~/.local/state/d1-router/sessions/claude-settings.json` containing `{"statusLine":{"type":"command","command":"\"<d1 path>\" statusline"}}` unless `D1_NO_STATUSLINE` is set; export the user's original status-line command as `D1_CHAIN_STATUSLINE`. On exit, if `~/.claude/settings.json` has `"model": "d1-router"`, restore the value captured at launch.
 
 **Launch (Codex):** resolve `codex`; prepend `--model d1-router` unless the user passed `--model`/`-m`; add `--config` overrides `model_provider="d1"`, `model_providers.d1.name="D1 Router"`, `.base_url="http://127.0.0.1:<port>"`, `.wire_api="responses"`, `.requires_openai_auth=true`, `.supports_websockets=false`.
 
 **No API key:** print one line to stderr and launch the real CLI with no proxy.
 
-**Config** at `~/.config/d1-router/config.toml` (override with `D1_CONFIG`); a missing file means built-in defaults. Key from process env, then `./.env`, then `~/.config/d1-router/env` (first one that sets `OPENROUTER_API_KEY` wins).
+**Config** at `~/.config/d1-router/config.toml` (override with `D1_CONFIG`); a missing file means built-in defaults. Key from process env, then `~/.config/d1-router/env`. A `./.env` is never read, so a cloned repository cannot supply its own key.
 
 ```toml
 [classifier]
@@ -105,7 +106,7 @@ not_for = "Design judgement or multi-file reasoning."
 [questions]        # instructions for tier, task_complexity, reasoning_required, tool_complexity
 ```
 
-**Files written at runtime:** status per session in `$TMPDIR/d1-router/<session>.json` (dir 0700, file 0600, last 20 decisions as `history`, files older than 7 days pruned on first write); decision log appended to `~/.local/state/d1-router/decisions.jsonl` (0600; when it exceeds 10 MB it is renamed to `decisions.jsonl.1`, replacing any previous one).
+**Files written at runtime:** status per session in `~/.local/state/d1-router/sessions/<session>.json` (dir 0700 and refused if it is a symlink or owned by another user, file 0600, last 20 decisions as `history`, files older than 7 days pruned on first write); decision log appended to `~/.local/state/d1-router/decisions.jsonl` (0600; when it exceeds 10 MB it is renamed to `decisions.jsonl.1`, replacing any previous one).
 
 ### Non-goals
 - Routing the work itself through OpenRouter.
@@ -117,5 +118,5 @@ not_for = "Design judgement or multi-file reasoning."
 - Routing must never block or break a turn. Any failure in classification, status writing or logging leaves the request going out on the current model.
 - Never corrupt or reorder the conversation content sent upstream.
 - Never leave `d1-router` saved as the default model in `~/.claude/settings.json`; plain `claude` would then fail.
-- Never silently disable the user's existing Orca status line.
+- Never silently disable the user's existing status line.
 

@@ -1,5 +1,7 @@
 # d1-router
 
+[![CI](https://github.com/8prct/decision1-router/actions/workflows/ci.yml/badge.svg)](https://github.com/8prct/decision1-router/actions/workflows/ci.yml)
+
 `d1` launches Claude Code or OpenAI Codex behind a small local proxy and routes each new turn to the cheapest model tier that can do it. The tier is chosen by [Microsoft-Decision-1](https://openrouter.ai/microsoft/microsoft-decision-1), called through OpenRouter.
 
 It is a Go port of the idea behind [jev-router](https://github.com/gargpratyush/jev-router), built to be owned and tuned: tiers, models, thresholds and the wording sent to the classifier all live in one config file.
@@ -21,10 +23,12 @@ Picking any concrete model in the picker pauses routing until you select **D1 Ro
 Requires Go 1.27 or later, plus `claude` and/or `codex` on your `PATH`. macOS and Linux only.
 
 ```sh
-go build -o ~/.local/bin/d1 ./cmd/d1     # or: go install ./cmd/d1
+go install github.com/8prct/decision1-router/cmd/d1@latest
 ```
 
-Put your OpenRouter key where `d1` can find it. It looks in the process environment, then `./.env`, then `~/.config/d1-router/env`:
+Or from a clone: `go build -o ~/.local/bin/d1 ./cmd/d1`.
+
+Put your OpenRouter key where `d1` can find it. It looks in the process environment, then `~/.config/d1-router/env`. A `.env` in the current directory is deliberately ignored, so a repository you clone cannot swap in its own key (see [SECURITY.md](SECURITY.md)):
 
 ```sh
 mkdir -p ~/.config/d1-router
@@ -76,7 +80,7 @@ The result is then clamped to the tiers that are available: the nearest stronger
 | `policy.downgrade_max_context_tokens` | `20000` | Largest conversation in which a downgrade is still allowed. |
 | `policy.default_tier` | `strong` | Tier used until a conversation's first routing decision. |
 | `policy.allow_long` | `false` | Whether the `long` tier may be chosen. It can bill extra usage. |
-| `log.log_prompts` | `true` | Store the first 200 characters of each prompt in the decision log. |
+| `log.log_prompts` | `true` | Store the first 200 characters of each prompt in the decision log. Per-session status files keep prompts regardless. |
 | `tiers.<name>.claude` / `.codex` | see below | Model id the tier maps to for each CLI. |
 | `tiers.<name>.thinking` / `.effort` | see below | Whether the Claude model accepts `thinking` and `effort`; unsupported fields are stripped from the request. |
 | `tiers.<name>.aliases` | see below | Names that trigger an override ("use haiku"). |
@@ -118,7 +122,8 @@ Default tiers:
 | `~/.config/d1-router/env` | API key. |
 | `~/.local/state/d1-router/decisions.jsonl` | Decision log read by `d1 stats`. Rotated to `.1` past 10 MB. |
 | `~/.local/state/d1-router/debug.log` | Debug lines, when `D1_DEBUG` is set. |
-| `$TMPDIR/d1-router/<session>.json` | Latest status per session, read by the status line and `d1 explain`. Removed after 7 days. |
+| `~/.local/state/d1-router/sessions/<session>.json` | Latest status per session, read by the status line and `d1 explain`. Removed after 7 days. |
+| `~/.local/state/d1-router/sessions/claude-settings.json` | The status-line setting `d1 claude` passes to Claude Code. |
 
 All of these are readable only by you.
 
@@ -129,10 +134,18 @@ All of these are readable only by you.
 - If `d1 claude` is killed outright, `d1-router` can be left saved as the default model in `~/.claude/settings.json`; the next `d1 claude` removes it.
 - Decision-1 only sees the prompt, not your codebase, so it judges difficulty from the wording of the request.
 
+## Security
+
+See [SECURITY.md](SECURITY.md) for what leaves your machine, which files `d1` writes, the known open issues with their workarounds, and how to report a vulnerability.
+
 ## Development
 
 ```sh
 go vet ./... && go test -race ./...
 ```
 
-Tests use local fakes and make no network calls.
+Tests use local fakes and make no network calls. [docs/design.md](docs/design.md) describes request detection, the policy and body rewriting in detail.
+
+## License
+
+[MIT](LICENSE)
