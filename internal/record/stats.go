@@ -16,6 +16,7 @@ type Summary struct {
 	ByTier             map[string]int
 	ByReason           map[string]int // keyed by the base reason, without /no-change or +unavailable
 	ByCLI              map[string]int
+	ByEffort           map[string]int // "unchanged" counts turns where the CLI's setting was kept
 	ClassifierFailures int
 	Changed            int // turns that ran on a different tier from the one before
 	// Latency and confidence cover only turns the classifier actually answered.
@@ -31,7 +32,7 @@ func baseReason(reason string) string {
 }
 
 func Summarize(ds []Decision) Summary {
-	s := Summary{ByTier: map[string]int{}, ByReason: map[string]int{}, ByCLI: map[string]int{}}
+	s := Summary{ByTier: map[string]int{}, ByReason: map[string]int{}, ByCLI: map[string]int{}, ByEffort: map[string]int{}}
 	var latencies []int64
 	var confidenceSum float64
 	confidenceCount := 0
@@ -39,6 +40,11 @@ func Summarize(ds []Decision) Summary {
 		s.Total++
 		s.ByTier[d.Tier]++
 		s.ByCLI[d.CLI]++
+		if d.Effort == "" {
+			s.ByEffort["unchanged"]++
+		} else {
+			s.ByEffort[d.Effort]++
+		}
 		reason := baseReason(d.Reason)
 		s.ByReason[reason]++
 		if reason == "classifier-unavailable" {
@@ -98,6 +104,7 @@ func FormatSummary(s Summary) string {
 			fmt.Fprintf(&out, "  %-36s %s\n", k, share(counts[k]))
 		}
 	}
+	section("Effort", s.ByEffort)
 	section("Reason", s.ByReason)
 	section("CLI", s.ByCLI)
 	fmt.Fprintf(&out, "\nTier changed on %d of %d turns\n", s.Changed, s.Total)

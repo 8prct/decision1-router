@@ -72,6 +72,7 @@ func runRoute(args []string) int {
 func printOutcome(cfg *config.Config, out route.Outcome) {
 	fmt.Printf("tier:        %s\n", out.Tier)
 	fmt.Printf("model:       %s\n", out.Model)
+	fmt.Printf("effort:      %s\n", effortLine(cfg, out))
 	fmt.Printf("reason:      %s\n", out.Reason)
 	fmt.Printf("current:     %s\n", out.CurrentTier)
 	a := out.Answer
@@ -97,4 +98,23 @@ func printOutcome(cfg *config.Config, out route.Outcome) {
 		a.TaskComplexity, a.ReasoningRequired, a.ToolComplexity)
 	fmt.Printf("latency:     %d ms\n", a.Latency.Milliseconds())
 	fmt.Printf("cost:        $%.6f (%d input tokens)\n", a.Cost, a.InputTokens)
+}
+
+// effortLine describes the effort that would be sent and how it was arrived at.
+func effortLine(cfg *config.Config, out route.Outcome) string {
+	switch {
+	case !cfg.Effort.Enabled:
+		return "unchanged (effort routing is off)"
+	case out.Answer == nil && out.Err == nil:
+		return "unchanged (the prompt named a model, so the classifier was skipped)"
+	case out.Answer == nil:
+		return "unchanged (no classifier answer; the CLI's setting is kept)"
+	case out.Effort == "":
+		return fmt.Sprintf("none (the %s tier does not accept effort)", out.Tier)
+	}
+	thresholds := make([]string, len(cfg.Effort.Thresholds))
+	for i, t := range cfg.Effort.Thresholds {
+		thresholds[i] = fmt.Sprintf("%.2f", t)
+	}
+	return fmt.Sprintf("%s (reasoning %.2f; thresholds %s)", out.Effort, out.Answer.ReasoningRequired, strings.Join(thresholds, ", "))
 }

@@ -56,6 +56,9 @@ func RenderStatusLine(stdin []byte, chain string) string {
 				name = status.Tier
 			}
 			routed = tierColor[status.Tier] + name + reset
+			if status.Effort != "" {
+				routed += fmt.Sprintf(" %s·%s %s", dim, reset, status.Effort)
+			}
 			if status.Confidence != nil {
 				routed += fmt.Sprintf(" %s(p=%.2f)%s", dim, *status.Confidence, reset)
 			}

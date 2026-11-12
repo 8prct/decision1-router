@@ -147,3 +147,47 @@ func TestParseSince(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusLineShowsEffort(t *testing.T) {
+	isolate(t)
+	d := sample(1)
+	d.Tier, d.Model, d.Effort = "strong", "claude-opus-5-5", "high"
+	WriteDecision("s1", d)
+	out := RenderStatusLine([]byte(statusInput), "")
+	model, effort, conf := strings.Index(out, "claude-opus-5-5"), strings.Index(out, "high"), strings.Index(out, "p=0.82")
+	if model < 0 || effort < model || conf < effort {
+		t.Errorf("want model, then effort, then confidence: %q", out)
+	}
+	d.Effort = ""
+	WriteDecision("s1", d)
+	if out := RenderStatusLine([]byte(statusInput), ""); strings.Contains(out, "high") || strings.Contains(out, "unchanged") {
+		t.Errorf("no routed effort should add nothing to the line: %q", out)
+	}
+}
+
+func TestExplanationShowsEffort(t *testing.T) {
+	d := Decision{Prompt: "x", Tier: "strong", Model: "claude-opus-5-5", Reason: "classifier", Effort: "high", CurrentTier: "strong"}
+	if out := FormatExplanation(&Status{Decision: d}); !strings.Contains(out, "Selected effort: high") {
+		t.Errorf("explanation lacks the effort:\n%s", out)
+	}
+	d.Effort = ""
+	if out := FormatExplanation(&Status{Decision: d}); !strings.Contains(out, "Selected effort: unchanged (CLI setting)") {
+		t.Errorf("explanation should say the CLI setting was kept:\n%s", out)
+	}
+}
+
+func TestSummaryCountsEffort(t *testing.T) {
+	ds := []Decision{
+		{Tier: "strong", Effort: "high"}, {Tier: "strong", Effort: "high"},
+		{Tier: "balanced", Effort: "low"}, {Tier: "fast"},
+	}
+	s := Summarize(ds)
+	if s.ByEffort["high"] != 2 || s.ByEffort["low"] != 1 || s.ByEffort["unchanged"] != 1 {
+		t.Errorf("by effort = %v", s.ByEffort)
+	}
+	out := FormatSummary(s)
+	effort := strings.Index(out, "\nEffort\n")
+	if effort < 0 || !strings.Contains(out[effort:], "high") || !strings.Contains(out[effort:], "unchanged") {
+		t.Errorf("summary lacks an Effort section:\n%s", out)
+	}
+}

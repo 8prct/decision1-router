@@ -61,6 +61,8 @@ Every result is clamped to available tiers: prefer the nearest stronger tier, ne
 
 **Claude tier application:** set `model`. If the tier has `thinking = false`: delete `thinking`, drop `context_management.edits` entries whose `type` contains "thinking" (delete `context_management` if that empties it). If `effort = false`: delete `output_config.effort` (delete `output_config` if empty). Also port `sanitizeSchema` for `tools[].input_schema` (boolean `exclusiveMinimum`/`exclusiveMaximum` → numeric or removed), re-encoding `tools` only when something changed.
 
+**Effort:** each classified turn gets an effort level from the `reasoning_required` score: the level index is the number of `effort.thresholds` the score has reached. The level replaces the CLI's own effort and is pinned for the turn with the model. No classifier answer (failure, or an override that skips the classifier) means no level, and the CLI's effort is left as sent. Claude: set `output_config.effort`, creating `output_config` if absent; a tier with `effort = false` is sent none. Codex: set `reasoning.effort`; a level the routed model does not support falls to the model's default, and a request with no `reasoning` object only gains one when the catalog says the model supports the level. The recorded effort is the level actually sent.
+
 **Codex specifics (ported from jev `src/codex-proxy.mjs`):** upstream is `https://chatgpt.com/backend-api/codex` when the path matches `/models` or the request has a `chatgpt-account-id` header, else `https://api.openai.com/v1`. The `/models` response gets a `d1-router` entry prepended (cloned from the balanced model's entry, `display_name` "D1 Router", `visibility: "list"`, `priority: 0`, `upgrade: null`) and is cached for effort clamping: if `reasoning.effort` is not in the routed model's `supported_reasoning_levels`, set it to that model's `default_reasoning_level`. On a routed 2xx SSE response, inject three events after the first SSE event (`response.output_item.added`, `response.output_text.delta`, `response.output_item.done`, a `commentary`-phase assistant message) reading `[d1] routed this turn to <model> (<reason>, confidence 0.NN).`
 
 **Launch (Claude):** resolve `claude` on PATH; start proxy; set `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`, `ANTHROPIC_CUSTOM_MODEL_OPTION=d1-router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_NAME=D1 Router`, `ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION=Route each turn to the cheapest model that can do it`, `ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES=thinking,adaptive_thinking,interleaved_thinking,effort,max_effort`, `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1`, and `ANTHROPIC_MODEL=d1-router` unless already set. Prepend `--settings ~/.local/state/d1-router/sessions/claude-settings.json` containing `{"statusLine":{"type":"command","command":"\"<d1 path>\" statusline"}}` unless `D1_NO_STATUSLINE` is set; export the user's original status-line command as `D1_CHAIN_STATUSLINE`. On exit, if `~/.claude/settings.json` has `"model": "d1-router"`, restore the value captured at launch.
@@ -85,6 +87,11 @@ uncertain_ceiling = "balanced"
 downgrade_max_context_tokens = 20000
 default_tier = "strong"
 allow_long = false
+
+[effort]
+enabled = true
+levels = ["low", "medium", "high"]   # lowest first
+thresholds = [0.35, 0.65]            # reasoning_required score at which the next level starts
 
 [log]
 log_prompts = true

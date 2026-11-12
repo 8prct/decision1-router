@@ -11,8 +11,9 @@ It is a Go port of the idea behind [jev-router](https://github.com/gargpratyush/
 1. `d1 claude` or `d1 codex` starts a proxy on a random loopback port, points the real CLI at it, and adds a **D1 Router** row to the model picker.
 2. When a request carries that row's model id (`d1-router`) and opens a new user turn, the proxy asks Decision-1 which tier fits the prompt.
 3. A policy function turns the answer into a final tier (see [Policy](#policy)), the proxy rewrites `model`, and the response streams back unchanged.
-4. Follow-up requests in the same turn (tool calls) reuse that tier, so the model never changes mid-task.
-5. If the classifier is slow, down or rejects the key, the turn simply stays on the current model. Routing never blocks a turn.
+4. The same call returns a reasoning score, which picks the effort level for the turn (`low`, `medium` or `high` by default). It replaces the effort set in the CLI while **D1 Router** is selected.
+5. Follow-up requests in the same turn (tool calls) reuse that tier and effort, so neither changes mid-task.
+6. If the classifier is slow, down or rejects the key, the turn simply stays on the current model and the CLI's own effort. Routing never blocks a turn.
 
 Your OpenRouter key pays only for the classification call. The work itself runs on your existing Claude and Codex logins; their auth headers are forwarded untouched.
 
@@ -50,7 +51,19 @@ Without a key, `d1 claude` and `d1 codex` print one line and start the CLI with 
 | `d1 config init` | Write the default config to the config path, for editing. |
 | `d1 config path` | Print the config path. |
 
-In Claude Code the status line shows the routed model and confidence, for example `claude-haiku-5-5 (p=0.91)`. If you already have a status line configured, `d1` keeps running it and prints its output on the next line. In Codex, each routed turn starts with a line such as `[d1] routed this turn to gpt-5.6-luna (classifier, confidence 0.91).`
+In Claude Code the status line shows the routed model, effort and confidence, for example `claude-opus-5-5 · high (p=0.91)`. If you already have a status line configured, `d1` keeps running it and prints its output on the next line. In Codex, each routed turn starts with a line such as `[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.91).`
+
+## Effort
+
+Each classified turn also gets an effort level, taken from Decision-1's `reasoning_required` score (0–1) and the thresholds in `[effort]`. With the defaults, a score below 0.35 is `low`, below 0.65 is `medium`, and anything higher is `high`.
+
+- The routed level replaces the CLI's effort setting for that turn. Picking a concrete model puts your own setting back in charge.
+- If the classifier gives no answer, or you named a model in the prompt (which skips the classifier), the CLI's effort is left as it is.
+- A Claude tier with `effort = false` is sent no effort at all.
+- In Codex, a level the routed model does not support falls back to that model's default.
+- The effort shown in the status line, `d1 explain`, `d1 stats` and the logs is the level actually sent. `unchanged` means the router left the CLI's setting alone.
+
+The default thresholds are a starting point and have not been tuned against real traffic; `d1 route` prints the score and the level for any prompt.
 
 ## Policy
 
@@ -80,13 +93,16 @@ The result is then clamped to the tiers that are available: the nearest stronger
 | `policy.downgrade_max_context_tokens` | `20000` | Largest conversation in which a downgrade is still allowed. |
 | `policy.default_tier` | `strong` | Tier used until a conversation's first routing decision. |
 | `policy.allow_long` | `false` | Whether the `long` tier may be chosen. It can bill extra usage. |
+| `effort.enabled` | `true` | Choose the effort level per turn. When off, the CLI's own setting is always kept. |
+| `effort.levels` | `["low", "medium", "high"]` | Effort levels, lowest first. Add `xhigh` or `max` if your models accept them. |
+| `effort.thresholds` | `[0.35, 0.65]` | `reasoning_required` score at which each next level starts; one fewer value than `levels`, ascending, within 0–1. |
 | `log.log_prompts` | `true` | Store the first 200 characters of each prompt in the decision log. Per-session status files keep prompts regardless. |
 | `tiers.<name>.claude` / `.codex` | see below | Model id the tier maps to for each CLI. |
 | `tiers.<name>.thinking` / `.effort` | see below | Whether the Claude model accepts `thinking` and `effort`; unsupported fields are stripped from the request. |
 | `tiers.<name>.aliases` | see below | Names that trigger an override ("use haiku"). |
 | `tiers.<name>.what` / `.signals` / `.not_for` | see `d1 config init` | Description of the tier sent to the classifier. |
 | `questions.tier` | see `d1 config init` | Instruction for the tier choice. |
-| `questions.task_complexity`, `.reasoning_required`, `.tool_complexity` | see `d1 config init` | Instructions for the three 0–1 scores shown by `explain` and `route`. They do not affect routing. |
+| `questions.task_complexity`, `.reasoning_required`, `.tool_complexity` | see `d1 config init` | Instructions for the three 0–1 scores shown by `explain` and `route`. `reasoning_required` decides the effort level; the other two are informational. |
 
 Default tiers:
 
@@ -132,6 +148,7 @@ All of these are readable only by you.
 - The text of each new prompt is sent to OpenRouter and Microsoft for classification. Tool output and earlier conversation are not.
 - Claude Code's and Codex's request formats are not public contracts. A CLI update can stop new turns from being recognised, in which case every turn runs on `policy.default_tier` until the detection is updated. `D1_DUMP` captures what the CLI now sends.
 - If `d1 claude` is killed outright, `d1-router` can be left saved as the default model in `~/.claude/settings.json`; the next `d1 claude` removes it.
+- Effort routing assumes Claude Code carries effort in `output_config.effort` and Codex in `reasoning.effort`. If a CLI update moves the field, set `effort.enabled = false` until the router is updated.
 - Decision-1 only sees the prompt, not your codebase, so it judges difficulty from the wording of the request.
 
 ## Security

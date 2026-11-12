@@ -58,6 +58,14 @@ func decisionLabel(reason string) string {
 	return "classifier recommendation"
 }
 
+// effortLabel names the routed effort, or says that the CLI's own setting was kept.
+func effortLabel(effort string) string {
+	if effort == "" {
+		return "unchanged (CLI setting)"
+	}
+	return effort
+}
+
 // FormatExplanation describes the latest routing decision of a session.
 func FormatExplanation(s *Status) string {
 	if s == nil {
@@ -96,6 +104,7 @@ func FormatExplanation(s *Status) string {
 		row(""),
 		row("Selected tier: "+orNone(s.Tier)),
 		row("Selected model: "+orNone(s.Model)),
+		row("Selected effort: "+effortLabel(s.Effort)),
 		row("Decision: "+decisionLabel(s.Reason)),
 		"└"+border+"┘",
 	)
