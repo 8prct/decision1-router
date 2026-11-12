@@ -1,8 +1,17 @@
 # d1-router configuration. Every key is optional; anything left out keeps the built-in default.
 
 [classifier]
-model = "microsoft/microsoft-decision-1"
-endpoint = "https://openrouter.ai/api/alpha/decisions"
+# Which model decides the tier: "decision-1" (Microsoft-Decision-1), "jev" (TypeSafe Jev),
+# or "auto": Decision-1 when an OpenRouter key is set, otherwise Jev with a TypeSafe key.
+# Override for one run with `d1 --classifier jev ...` or D1_CLASSIFIER=jev.
+use = "auto"
+decision1_model = "microsoft/microsoft-decision-1"
+# Jev is called on TypeSafe's own API when a TypeSafe key (JEV_API_KEY) is set, and through
+# OpenRouter otherwise.
+jev_model = "jev-latest"
+jev_openrouter_model = "typesafe/jev-1.13"
+openrouter_endpoint = "https://openrouter.ai/api/alpha/decisions"
+typesafe_endpoint = "https://api.typesafe.ai/v1/systemone"
 timeout_ms = 1500   # per attempt
 deadline_ms = 3000  # whole routing call, including a retry
 max_retries = 1

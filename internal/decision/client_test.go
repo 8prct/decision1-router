@@ -45,7 +45,7 @@ func serve(t *testing.T, h http.HandlerFunc) (*Client, *config.Config) {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	cfg := config.Default()
-	cfg.Classifier.Endpoint = srv.URL
+	cfg.Classifier.OpenRouterEndpoint = srv.URL
 	return New(cfg, "test-key"), cfg
 }
 
@@ -208,7 +208,7 @@ func TestAskDeadline(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	cfg := config.Default()
-	cfg.Classifier.Endpoint = srv.URL
+	cfg.Classifier.OpenRouterEndpoint = srv.URL
 	cfg.Classifier.DeadlineMS = 200
 	started := time.Now()
 	_, err := New(cfg, "k").Ask(context.Background(), sampleInput)

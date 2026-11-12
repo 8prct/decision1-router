@@ -45,7 +45,7 @@ func runRoute(args []string) int {
 		fmt.Fprintf(os.Stderr, "d1: --current must be one of %s\n", strings.Join(config.TierNames, ", "))
 		return 2
 	}
-	key := config.APIKey()
+	key := config.LoadKeys().OpenRouter
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "d1: OPENROUTER_API_KEY is not set (environment, ./.env, or ~/.config/d1-router/env)")
 		return 1

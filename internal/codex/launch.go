@@ -49,7 +49,7 @@ func Run(cfg *config.Config, args []string) int {
 			"[d1] d1 runs the real Codex CLI; install it first: https://developers.openai.com/codex/cli")
 		return 1
 	}
-	key := config.APIKey()
+	key := config.LoadKeys().OpenRouter
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "[d1] no OPENROUTER_API_KEY found - starting Codex without routing\n"+
 			"[d1] put OPENROUTER_API_KEY=... in ~/.config/d1-router/env to enable routing")

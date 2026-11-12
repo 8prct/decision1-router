@@ -212,7 +212,7 @@ func Run(cfg *config.Config, args []string) int {
 			"[d1] d1 runs the real Claude Code CLI; install it first: https://code.claude.com/docs/en/setup")
 		return 1
 	}
-	key := config.APIKey()
+	key := config.LoadKeys().OpenRouter
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "[d1] no OPENROUTER_API_KEY found - starting Claude Code without routing\n"+
 			"[d1] put OPENROUTER_API_KEY=... in ~/.config/d1-router/env to enable routing")

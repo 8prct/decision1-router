@@ -42,11 +42,17 @@ type Tier struct {
 }
 
 type Classifier struct {
-	Model      string `toml:"model"`
-	Endpoint   string `toml:"endpoint"`
-	TimeoutMS  int    `toml:"timeout_ms"`
-	DeadlineMS int    `toml:"deadline_ms"`
-	MaxRetries int    `toml:"max_retries"`
+	// Use is "auto", "decision-1" or "jev"; see Resolve.
+	Use string `toml:"use"`
+	// Model ids: Decision-1 on OpenRouter, Jev on TypeSafe's own API, Jev on OpenRouter.
+	Decision1Model     string `toml:"decision1_model"`
+	JevModel           string `toml:"jev_model"`
+	JevOpenRouterModel string `toml:"jev_openrouter_model"`
+	OpenRouterEndpoint string `toml:"openrouter_endpoint"`
+	TypeSafeEndpoint   string `toml:"typesafe_endpoint"`
+	TimeoutMS          int    `toml:"timeout_ms"`
+	DeadlineMS         int    `toml:"deadline_ms"`
+	MaxRetries         int    `toml:"max_retries"`
 }
 
 type Policy struct {
@@ -159,6 +165,13 @@ func userDir() string {
 	return filepath.Join(home, ".config", "d1-router")
 }
 
+// renamedKeys maps config keys from before the classifier became selectable to their
+// replacements, so an older file gets a pointer instead of a bare "unknown key".
+var renamedKeys = map[string]string{
+	"classifier.model":    "classifier.decision1_model",
+	"classifier.endpoint": "classifier.openrouter_endpoint",
+}
+
 // Load reads the user's config on top of the defaults. A missing file is not an error.
 func Load() (*Config, error) {
 	c := Default()
@@ -176,8 +189,15 @@ func Load() (*Config, error) {
 	}
 	if extra := md.Undecoded(); len(extra) > 0 {
 		keys := make([]string, len(extra))
+		var renamed []string
 		for i, k := range extra {
 			keys[i] = k.String()
+			if to, ok := renamedKeys[keys[i]]; ok {
+				renamed = append(renamed, fmt.Sprintf("%s is now %s", keys[i], to))
+			}
+		}
+		if len(renamed) > 0 {
+			return nil, fmt.Errorf("%s: renamed keys: %s", path, strings.Join(renamed, "; "))
 		}
 		return nil, fmt.Errorf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
 	}
@@ -189,6 +209,9 @@ func Load() (*Config, error) {
 		if Rank(tier) < 0 {
 			return nil, fmt.Errorf("%s: %s = %q is not one of %s", path, key, tier, strings.Join(TierNames, ", "))
 		}
+	}
+	if use := c.Classifier.Use; strings.TrimSpace(use) != "" && !ValidChoice(use) {
+		return nil, fmt.Errorf("%s: classifier.use: %w", path, invalidChoice(use))
 	}
 	if err := c.Effort.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -217,36 +240,4 @@ func (c *Config) ModelFor(cli, tier string) string {
 		return t.Codex
 	}
 	return t.Claude
-}
-
-const keyName = "OPENROUTER_API_KEY"
-
-// APIKey finds the OpenRouter key: process environment, then the user env file. A ./.env is
-// deliberately not read: a cloned repository could ship one, and its key would then have
-// every prompt classified under someone else's account.
-func APIKey() string {
-	if v := os.Getenv(keyName); v != "" {
-		return v
-	}
-	return keyFromFile(filepath.Join(userDir(), "env"))
-}
-
-func keyFromFile(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "export "))
-		name, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(name) != keyName {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-			value = value[1 : len(value)-1]
-		}
-		return value
-	}
-	return ""
 }

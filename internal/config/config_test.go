@@ -19,11 +19,14 @@ func writeConfig(t *testing.T, body string) string {
 
 func TestDefaultMatchesEmbeddedTOML(t *testing.T) {
 	c := Default()
-	if c.Classifier.Model != "microsoft/microsoft-decision-1" {
-		t.Errorf("model = %q", c.Classifier.Model)
+	cl := c.Classifier
+	if cl.Use != "auto" || cl.Decision1Model != "microsoft/microsoft-decision-1" ||
+		cl.JevModel != "jev-latest" || cl.JevOpenRouterModel != "typesafe/jev-1.13" {
+		t.Errorf("classifier choice and models = %+v", cl)
 	}
-	if c.Classifier.Endpoint != "https://openrouter.ai/api/alpha/decisions" {
-		t.Errorf("endpoint = %q", c.Classifier.Endpoint)
+	if cl.OpenRouterEndpoint != "https://openrouter.ai/api/alpha/decisions" ||
+		cl.TypeSafeEndpoint != "https://api.typesafe.ai/v1/systemone" {
+		t.Errorf("classifier endpoints = %+v", cl)
 	}
 	if c.Classifier.TimeoutMS != 1500 || c.Classifier.DeadlineMS != 3000 || c.Classifier.MaxRetries != 1 {
 		t.Errorf("classifier timings = %+v", c.Classifier)
@@ -146,39 +149,28 @@ func TestRankAndModelFor(t *testing.T) {
 	}
 }
 
-func TestAPIKeyPrecedence(t *testing.T) {
-	home := t.TempDir()
-	cwd := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Chdir(cwd)
-	userEnv := filepath.Join(home, ".config", "d1-router", "env")
-	if err := os.MkdirAll(filepath.Dir(userEnv), 0o700); err != nil {
-		t.Fatal(err)
+func TestLoadRejectsOldClassifierKeys(t *testing.T) {
+	path := writeConfig(t, "[classifier]\nmodel = \"x\"\nendpoint = \"y\"\n")
+	_, err := Load()
+	if err == nil {
+		t.Fatal("want an error for the renamed keys")
 	}
-
-	t.Setenv("OPENROUTER_API_KEY", "")
-	if got := APIKey(); got != "" {
-		t.Errorf("no key anywhere: got %q", got)
+	for _, want := range []string{path, "classifier.model", "decision1_model", "classifier.endpoint", "openrouter_endpoint"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
 	}
+}
 
-	os.WriteFile(userEnv, []byte("# comment\nOTHER=1\nexport OPENROUTER_API_KEY=from-user\n"), 0o600)
-	if got := APIKey(); got != "from-user" {
-		t.Errorf("user env file: got %q", got)
+func TestLoadRejectsUnknownClassifier(t *testing.T) {
+	path := writeConfig(t, "[classifier]\nuse = \"gpt\"\n")
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "auto, decision-1, jev") {
+		t.Fatalf("want an error naming the file and the valid classifiers, got %v", err)
 	}
-
-	os.WriteFile(filepath.Join(cwd, ".env"), []byte("OPENROUTER_API_KEY=from-dotenv\n"), 0o600)
-	if got := APIKey(); got != "from-user" {
-		t.Errorf("a .env in the working directory must be ignored: got %q", got)
-	}
-
-	os.WriteFile(userEnv, []byte("OPENROUTER_API_KEY=\"quoted\"\n"), 0o600)
-	if got := APIKey(); got != "quoted" {
-		t.Errorf("quotes should be stripped: got %q", got)
-	}
-
-	t.Setenv("OPENROUTER_API_KEY", "from-process")
-	if got := APIKey(); got != "from-process" {
-		t.Errorf("process env should win: got %q", got)
+	writeConfig(t, "[classifier]\nuse = \"Jev\"\n")
+	if c, err := Load(); err != nil || c.Classifier.Use != "Jev" {
+		t.Errorf("letter case should be accepted: %v", err)
 	}
 }
 

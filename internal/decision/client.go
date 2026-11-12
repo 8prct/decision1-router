@@ -59,7 +59,7 @@ func BuildRequest(cfg *config.Config, in Input) map[string]any {
 		return map[string]any{"type": "score", "instructions": instructions, "criteria": config.ComplexityScale}
 	}
 	return map[string]any{
-		"model": cfg.Classifier.Model,
+		"model": cfg.Classifier.Decision1Model,
 		"state": map[string]any{
 			"request": in.Prompt,
 			"session": map[string]any{"current_tier": in.CurrentTier, "context_tokens": in.ContextTokens},
@@ -130,7 +130,7 @@ func (c *Client) Ask(ctx context.Context, in Input) (*Answer, error) {
 func (c *Client) attempt(ctx context.Context, body []byte) (raw []byte, retry bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.cfg.Classifier.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Classifier.Endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Classifier.OpenRouterEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
 	}
@@ -198,7 +198,7 @@ func parse(raw []byte) (*Answer, error) {
 // Warm opens a connection to the classifier host in the background so the first routed turn
 // does not pay for the TLS handshake. Failures are ignored.
 func (c *Client) Warm() {
-	u, err := url.Parse(c.cfg.Classifier.Endpoint)
+	u, err := url.Parse(c.cfg.Classifier.OpenRouterEndpoint)
 	if err != nil {
 		return
 	}
