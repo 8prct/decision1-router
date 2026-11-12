@@ -40,17 +40,25 @@ var sampleInput = Input{
 }
 
 // serve starts a fake Decisions endpoint and returns a client pointed at it.
+// target is a classifier target pointing at a fake endpoint.
+func target(url string) config.Target {
+	return config.Target{
+		Name: "decision-1", Label: "Decision-1", Provider: "OpenRouter",
+		Model: "microsoft/microsoft-decision-1", Endpoint: url, Key: "test-key", KeyName: "OPENROUTER_API_KEY",
+	}
+}
+
+// serve starts a fake Decisions endpoint and returns a client pointed at it.
 func serve(t *testing.T, h http.HandlerFunc) (*Client, *config.Config) {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	cfg := config.Default()
-	cfg.Classifier.OpenRouterEndpoint = srv.URL
-	return New(cfg, "test-key"), cfg
+	return New(cfg, target(srv.URL)), cfg
 }
 
 func TestBuildRequestShape(t *testing.T) {
-	req := BuildRequest(config.Default(), sampleInput)
+	req := BuildRequest(config.Default(), "microsoft/microsoft-decision-1", sampleInput)
 	raw, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
@@ -208,10 +216,9 @@ func TestAskDeadline(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	cfg := config.Default()
-	cfg.Classifier.OpenRouterEndpoint = srv.URL
 	cfg.Classifier.DeadlineMS = 200
 	started := time.Now()
-	_, err := New(cfg, "k").Ask(context.Background(), sampleInput)
+	_, err := New(cfg, target(srv.URL)).Ask(context.Background(), sampleInput)
 	if err == nil {
 		t.Fatal("want error")
 	}
@@ -232,5 +239,64 @@ func TestAsk401ReturnsErrUnauthorized(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Errorf("hits = %d, a rejected key must not be retried", hits.Load())
+	}
+}
+
+func TestAskSendsTargetModelAndKey(t *testing.T) {
+	var auth, model string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		var body struct{ Model string }
+		json.NewDecoder(r.Body).Decode(&body)
+		model = body.Model
+		io.WriteString(w, sampleResponse)
+	}))
+	defer srv.Close()
+	jev := config.Target{Name: "jev", Label: "Jev", Provider: "TypeSafe", Model: "jev-latest", Endpoint: srv.URL, Key: "ts-key", KeyName: "JEV_API_KEY"}
+	if _, err := New(config.Default(), jev).Ask(context.Background(), sampleInput); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer ts-key" || model != "jev-latest" {
+		t.Errorf("auth = %q, model = %q; both must come from the target", auth, model)
+	}
+}
+
+// TypeSafe's own API reports the exact build, adds a legend to score answers, and has no
+// cost in usage.
+const typeSafeResponse = `{
+  "model": "jev-1.13.0",
+  "answers": {
+    "tier": {"type": "choice", "choice": "strong", "confidence": 0.71,
+             "probabilities": {"fast": 0.05, "balanced": 0.2, "strong": 0.75}},
+    "task_complexity": {"type": "score", "score": 4.5, "confidence": 0.8,
+             "legend": {"0": "None", "9": "Extreme"}, "probabilities": {"4": 0.5, "5": 0.5}},
+    "reasoning_required": {"type": "score", "score": 9, "confidence": 0.8},
+    "tool_complexity": {"type": "score", "score": 0, "confidence": 0.8}
+  },
+  "usage": {"input_tokens": 512, "output_tokens": 64}
+}`
+
+func TestAskParsesTypeSafeResponse(t *testing.T) {
+	client, _ := serve(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, typeSafeResponse) })
+	a, err := client.Ask(context.Background(), sampleInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Tier != "strong" || !a.HasConfidence || a.Confidence != 0.71 || a.Probabilities["strong"] != 0.75 {
+		t.Errorf("answer = %+v", a)
+	}
+	if a.TaskComplexity != 0.5 || a.ReasoningRequired != 1 || a.ToolComplexity != 0 {
+		t.Errorf("scores = %v %v %v", a.TaskComplexity, a.ReasoningRequired, a.ToolComplexity)
+	}
+	if a.Cost != 0 || a.CostReported || a.InputTokens != 512 {
+		t.Errorf("cost %v reported %v tokens %d; a response without usage.cost must say so", a.Cost, a.CostReported, a.InputTokens)
+	}
+}
+
+func TestAskReportsCostWhenPresent(t *testing.T) {
+	client, _ := serve(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sampleResponse) })
+	a, err := client.Ask(context.Background(), sampleInput)
+	if err != nil || !a.CostReported || a.Cost != 0.00002 {
+		t.Errorf("cost %v reported %v, err %v", a.Cost, a.CostReported, err)
 	}
 }

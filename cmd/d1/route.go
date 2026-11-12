@@ -51,7 +51,7 @@ func runRoute(args []string) int {
 		return 1
 	}
 
-	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, key), Stderr: os.Stderr}
+	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, legacyTarget(cfg, key)), Stderr: os.Stderr}
 	out := eng.Route(context.Background(), *cli, "", prompt, *current, *contextTokens)
 
 	if *asJSON {
@@ -117,4 +117,10 @@ func effortLine(cfg *config.Config, out route.Outcome) string {
 		thresholds[i] = fmt.Sprintf("%.2f", t)
 	}
 	return fmt.Sprintf("%s (reasoning %.2f; thresholds %s)", out.Effort, out.Answer.ReasoningRequired, strings.Join(thresholds, ", "))
+}
+
+// legacyTarget is the Decision-1 target for an OpenRouter key.
+func legacyTarget(cfg *config.Config, key string) config.Target {
+	target, _ := cfg.Resolve("decision-1", config.Keys{OpenRouter: key})
+	return target
 }

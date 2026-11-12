@@ -1,4 +1,5 @@
-// Package decision asks Microsoft-Decision-1 (through OpenRouter's Decisions API) which tier
+// Package decision asks a decision model (Microsoft-Decision-1 or TypeSafe's Jev, through
+// OpenRouter's Decisions API or TypeSafe's own, which share one request shape) which tier
 // a prompt needs.
 package decision
 
@@ -16,8 +17,8 @@ import (
 	"github.com/8prct/decision1-router/internal/config"
 )
 
-// ErrUnauthorized means OpenRouter rejected the API key.
-var ErrUnauthorized = errors.New("OpenRouter rejected the API key")
+// ErrUnauthorized means the provider rejected the API key.
+var ErrUnauthorized = errors.New("the classifier provider rejected the API key")
 
 type Input struct {
 	Prompt        string
@@ -35,21 +36,25 @@ type Answer struct {
 	TaskComplexity, ReasoningRequired, ToolComplexity float64
 	Latency                                           time.Duration
 	Cost                                              float64
-	InputTokens                                       int
+	// CostReported is false when the provider's response carried no cost (TypeSafe's own
+	// API reports tokens only), so a zero Cost is not mistaken for "free".
+	CostReported bool
+	InputTokens  int
 }
 
 type Client struct {
-	cfg  *config.Config
-	key  string
-	http *http.Client
+	cfg    *config.Config
+	target config.Target
+	http   *http.Client
 }
 
-func New(cfg *config.Config, apiKey string) *Client {
-	return &Client{cfg: cfg, key: apiKey, http: &http.Client{}}
+// New builds a client for one resolved classifier: its endpoint, model and key.
+func New(cfg *config.Config, target config.Target) *Client {
+	return &Client{cfg: cfg, target: target, http: &http.Client{}}
 }
 
 // BuildRequest is the Decisions API body for one routing question.
-func BuildRequest(cfg *config.Config, in Input) map[string]any {
+func BuildRequest(cfg *config.Config, model string, in Input) map[string]any {
 	criteria := map[string]any{}
 	for _, name := range in.Tiers {
 		tier := cfg.Tiers[name]
@@ -59,7 +64,7 @@ func BuildRequest(cfg *config.Config, in Input) map[string]any {
 		return map[string]any{"type": "score", "instructions": instructions, "criteria": config.ComplexityScale}
 	}
 	return map[string]any{
-		"model": cfg.Classifier.Decision1Model,
+		"model": model,
 		"state": map[string]any{
 			"request": in.Prompt,
 			"session": map[string]any{"current_tier": in.CurrentTier, "context_tokens": in.ContextTokens},
@@ -84,8 +89,8 @@ type rawAnswer struct {
 type rawResponse struct {
 	Answers map[string]rawAnswer `json:"answers"`
 	Usage   struct {
-		InputTokens int     `json:"input_tokens"`
-		Cost        float64 `json:"cost"`
+		InputTokens int      `json:"input_tokens"`
+		Cost        *float64 `json:"cost"`
 	} `json:"usage"`
 }
 
@@ -93,7 +98,7 @@ type rawResponse struct {
 // overall deadline, and never retries a rejected key.
 func (c *Client) Ask(ctx context.Context, in Input) (*Answer, error) {
 	started := time.Now()
-	body, err := json.Marshal(BuildRequest(c.cfg, in))
+	body, err := json.Marshal(BuildRequest(c.cfg, c.target.Model, in))
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +135,11 @@ func (c *Client) Ask(ctx context.Context, in Input) (*Answer, error) {
 func (c *Client) attempt(ctx context.Context, body []byte) (raw []byte, retry bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.cfg.Classifier.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.Classifier.OpenRouterEndpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.target.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Authorization", "Bearer "+c.target.Key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
@@ -176,8 +181,10 @@ func parse(raw []byte) (*Answer, error) {
 	answer := &Answer{
 		Tier:          tier.Choice,
 		Probabilities: tier.Probabilities,
-		Cost:          resp.Usage.Cost,
 		InputTokens:   resp.Usage.InputTokens,
+	}
+	if resp.Usage.Cost != nil {
+		answer.Cost, answer.CostReported = *resp.Usage.Cost, true
 	}
 	if tier.Confidence != nil {
 		answer.Confidence, answer.HasConfidence = *tier.Confidence, true
@@ -198,7 +205,7 @@ func parse(raw []byte) (*Answer, error) {
 // Warm opens a connection to the classifier host in the background so the first routed turn
 // does not pay for the TLS handshake. Failures are ignored.
 func (c *Client) Warm() {
-	u, err := url.Parse(c.cfg.Classifier.OpenRouterEndpoint)
+	u, err := url.Parse(c.target.Endpoint)
 	if err != nil {
 		return
 	}

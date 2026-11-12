@@ -58,7 +58,7 @@ func Run(cfg *config.Config, args []string) int {
 
 	record.LogPrompts = cfg.Log.LogPrompts
 	statusID := fmt.Sprintf("codex-%d", os.Getpid())
-	classifier := decision.New(cfg, key)
+	classifier := decision.New(cfg, legacyTarget(cfg, key))
 	classifier.Warm()
 	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr}
 	port, closeProxy, err := StartProxy(cfg, engine, statusID, ChatGPTUpstream, APIUpstream)
@@ -71,4 +71,10 @@ func Run(cfg *config.Config, args []string) int {
 	}
 	env := append(os.Environ(), "D1_CODEX_STATUS_ID="+statusID)
 	return launch.Spawn(path, Args(fmt.Sprintf("http://127.0.0.1:%d", port), args), env, closeProxy)
+}
+
+// legacyTarget is the Decision-1 target for an OpenRouter key.
+func legacyTarget(cfg *config.Config, key string) config.Target {
+	target, _ := cfg.Resolve("decision-1", config.Keys{OpenRouter: key})
+	return target
 }

@@ -231,7 +231,7 @@ func Run(cfg *config.Config, args []string) int {
 	if upstream == "" {
 		upstream = DefaultUpstream
 	}
-	classifier := decision.New(cfg, key)
+	classifier := decision.New(cfg, legacyTarget(cfg, key))
 	classifier.Warm()
 	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr}
 	port, closeProxy, err := StartProxy(cfg, engine, upstream)
@@ -262,4 +262,10 @@ func Run(cfg *config.Config, args []string) int {
 		closeProxy()
 		RestoreSavedModel(settings, saved, had)
 	})
+}
+
+// legacyTarget is the Decision-1 target for an OpenRouter key.
+func legacyTarget(cfg *config.Config, key string) config.Target {
+	target, _ := cfg.Resolve("decision-1", config.Keys{OpenRouter: key})
+	return target
 }
