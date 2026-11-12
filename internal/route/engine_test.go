@@ -83,7 +83,7 @@ func TestRouteClassifierFailureKeepsCurrent(t *testing.T) {
 
 func TestRouteWarnsOnceAboutRejectedKey(t *testing.T) {
 	var stderr bytes.Buffer
-	eng := &Engine{Cfg: config.Default(), Asker: &fakeAsker{err: decision.ErrUnauthorized}, Stderr: &stderr}
+	eng := &Engine{Cfg: config.Default(), Target: config.Target{Name: "decision-1", Provider: "OpenRouter", KeyName: "OPENROUTER_API_KEY"}, Asker: &fakeAsker{err: decision.ErrUnauthorized}, Stderr: &stderr}
 	eng.Route(context.Background(), "claude", "s", "x", "strong", 0)
 	eng.Route(context.Background(), "claude", "s", "y", "strong", 0)
 	if n := strings.Count(stderr.String(), "OPENROUTER_API_KEY"); n != 1 {
@@ -139,5 +139,45 @@ func TestRouteChoosesEffort(t *testing.T) {
 	}
 	if out := route(ask("fast", 0.8), "claude", "use opus for this"); out.Effort != "" {
 		t.Errorf("effort = %q; an override skips the classifier, so there is no score to map", out.Effort)
+	}
+}
+
+var jevTarget = config.Target{Name: "jev", Label: "Jev", Provider: "TypeSafe", Model: "jev-latest", KeyName: "JEV_API_KEY"}
+
+func TestRouteRecordsClassifier(t *testing.T) {
+	answered := &Engine{Cfg: config.Default(), Target: jevTarget, Asker: &fakeAsker{answer: &decision.Answer{Tier: "fast"}}}
+	if out := answered.Route(context.Background(), "claude", "s", "x", "strong", 0); out.Classifier != "jev" {
+		t.Errorf("classifier = %q, want jev", out.Classifier)
+	}
+	failed := &Engine{Cfg: config.Default(), Target: jevTarget, Asker: &fakeAsker{err: errors.New("boom")}}
+	if out := failed.Route(context.Background(), "claude", "s", "x", "strong", 0); out.Classifier != "jev" {
+		t.Errorf("classifier = %q; a failed call was still made to jev", out.Classifier)
+	}
+	if out := answered.Route(context.Background(), "claude", "s", "use opus", "strong", 0); out.Classifier != "" {
+		t.Errorf("classifier = %q; an override never asks the classifier", out.Classifier)
+	}
+	none := &Engine{Cfg: config.Default(), Target: jevTarget}
+	if out := none.Route(context.Background(), "claude", "s", "x", "strong", 0); out.Classifier != "" {
+		t.Errorf("classifier = %q with no asker", out.Classifier)
+	}
+}
+
+func TestRouteWarnsWithTheRightKeyName(t *testing.T) {
+	var stderr bytes.Buffer
+	eng := &Engine{Cfg: config.Default(), Target: jevTarget, Asker: &fakeAsker{err: decision.ErrUnauthorized}, Stderr: &stderr}
+	eng.Route(context.Background(), "claude", "s", "x", "strong", 0)
+	eng.Route(context.Background(), "claude", "s", "y", "strong", 0)
+	got := stderr.String()
+	if strings.Count(got, "TypeSafe rejected JEV_API_KEY") != 1 || strings.Contains(got, "OPENROUTER") {
+		t.Errorf("warning = %q; it must name the provider and key actually in use, once", got)
+	}
+}
+
+func TestRouteCopiesCostReported(t *testing.T) {
+	for _, reported := range []bool{true, false} {
+		eng := &Engine{Cfg: config.Default(), Asker: &fakeAsker{answer: &decision.Answer{Tier: "fast", Cost: 0.00002, CostReported: reported}}}
+		if out := eng.Route(context.Background(), "claude", "s", "x", "strong", 0); out.CostReported != reported {
+			t.Errorf("CostReported = %v, want %v", out.CostReported, reported)
+		}
 	}
 }

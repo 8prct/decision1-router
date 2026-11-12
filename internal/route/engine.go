@@ -23,6 +23,9 @@ type Engine struct {
 	Cfg    *config.Config
 	Asker  Asker     // nil means no classifier is configured
 	Stderr io.Writer // where the one-time rejected-key warning goes; nil discards it
+	// Target is the classifier the Asker talks to; it names the classifier on each decision
+	// and the provider and key variable in the rejected-key warning.
+	Target config.Target
 
 	warnKey sync.Once
 }
@@ -48,11 +51,16 @@ func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string
 		answer, err := e.Asker.Ask(ctx, decision.Input{
 			Prompt: prompt, CurrentTier: current, ContextTokens: contextTokens, Tiers: available,
 		})
+		out.Classifier = e.Target.Name
 		if err != nil {
 			out.Err = err
 			if errors.Is(err, decision.ErrUnauthorized) && e.Stderr != nil {
 				e.warnKey.Do(func() {
-					fmt.Fprintln(e.Stderr, "[d1] OpenRouter rejected OPENROUTER_API_KEY; routing is off and turns stay on the current model")
+					who, key := e.Target.Provider, e.Target.KeyName
+					if who == "" || key == "" {
+						who, key = "The classifier provider", "the API key"
+					}
+					fmt.Fprintf(e.Stderr, "[d1] %s rejected %s; routing is off and turns stay on the current model\n", who, key)
 				})
 			}
 		} else if answer != nil {
@@ -66,6 +74,7 @@ func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string
 			out.ToolComplexity = &answer.ToolComplexity
 			out.LatencyMS = answer.Latency.Milliseconds()
 			out.Cost = answer.Cost
+			out.CostReported = answer.CostReported
 		}
 	}
 

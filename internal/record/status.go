@@ -35,6 +35,10 @@ type Decision struct {
 	CurrentTier       string   `json:"current_tier,omitempty"`
 	LatencyMS         int64    `json:"latency_ms"`
 	Cost              float64  `json:"cost"`
+	// CostReported is false when the provider gave no cost, so Cost 0 means "unknown".
+	CostReported bool `json:"cost_reported,omitempty"`
+	// Classifier is the model that was asked ("decision-1" or "jev"), "" when none was.
+	Classifier string `json:"classifier,omitempty"`
 }
 
 // Status is the latest state of one session.
