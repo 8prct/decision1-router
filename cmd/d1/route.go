@@ -15,19 +15,27 @@ import (
 
 // runRoute shows how one prompt would be routed. It writes nothing to the status directory
 // or the decision log, so trying out config changes leaves the stats clean.
-func runRoute(args []string) int {
+func runRoute(choice string, args []string) int {
 	fs := flag.NewFlagSet("route", flag.ContinueOnError)
 	current := fs.String("current", "", "tier currently in use (default: policy.default_tier)")
 	contextTokens := fs.Int("context", 0, "approximate conversation size in tokens")
 	cli := fs.String("cli", "claude", "which CLI's models to map tiers to: claude or codex")
 	asJSON := fs.Bool("json", false, "print the decision as JSON")
+	classifier := fs.String("classifier", "", "classifier to ask: auto, decision-1 or jev (default: config)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	prompt := strings.Join(fs.Args(), " ")
 	if strings.TrimSpace(prompt) == "" {
-		fmt.Fprintln(os.Stderr, `usage: d1 route [--current tier] [--context n] [--cli claude|codex] [--json] "<prompt>"`)
+		fmt.Fprintln(os.Stderr, `usage: d1 route [--classifier auto|decision-1|jev] [--current tier] [--context n] [--cli claude|codex] [--json] "<prompt>"`)
 		return 2
+	}
+	if *classifier != "" {
+		if !config.ValidChoice(*classifier) {
+			fmt.Fprintf(os.Stderr, "d1: unknown classifier %q; choose one of %s\n", *classifier, strings.Join(config.ClassifierNames, ", "))
+			return 2
+		}
+		choice = *classifier
 	}
 	if *cli != "claude" && *cli != "codex" {
 		fmt.Fprintln(os.Stderr, "d1: --cli must be claude or codex")
@@ -45,13 +53,13 @@ func runRoute(args []string) int {
 		fmt.Fprintf(os.Stderr, "d1: --current must be one of %s\n", strings.Join(config.TierNames, ", "))
 		return 2
 	}
-	key := config.LoadKeys().OpenRouter
-	if key == "" {
-		fmt.Fprintln(os.Stderr, "d1: OPENROUTER_API_KEY is not set (environment, ./.env, or ~/.config/d1-router/env)")
+	target, err := cfg.Resolve(choice, config.LoadKeys())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "d1: %v (keys are read from the environment and ~/.config/d1-router/env)\n", err)
 		return 1
 	}
 
-	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, legacyTarget(cfg, key)), Stderr: os.Stderr}
+	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, target), Stderr: os.Stderr, Target: target}
 	out := eng.Route(context.Background(), *cli, "", prompt, *current, *contextTokens)
 
 	if *asJSON {
@@ -60,6 +68,7 @@ func runRoute(args []string) int {
 		enc.SetEscapeHTML(false)
 		enc.Encode(out.Decision)
 	} else {
+		fmt.Printf("classifier:  %s (%s, %s)\n", target.Name, target.Provider, target.Model)
 		printOutcome(cfg, out)
 	}
 	if out.Err != nil {
@@ -97,7 +106,11 @@ func printOutcome(cfg *config.Config, out route.Outcome) {
 	fmt.Printf("scores:      task %.2f | reasoning %.2f | tools %.2f\n",
 		a.TaskComplexity, a.ReasoningRequired, a.ToolComplexity)
 	fmt.Printf("latency:     %d ms\n", a.Latency.Milliseconds())
-	fmt.Printf("cost:        $%.6f (%d input tokens)\n", a.Cost, a.InputTokens)
+	if a.CostReported {
+		fmt.Printf("cost:        $%.6f (%d input tokens)\n", a.Cost, a.InputTokens)
+	} else {
+		fmt.Printf("cost:        not reported (%d input tokens)\n", a.InputTokens)
+	}
 }
 
 // effortLine describes the effort that would be sent and how it was arrived at.
@@ -117,10 +130,4 @@ func effortLine(cfg *config.Config, out route.Outcome) string {
 		thresholds[i] = fmt.Sprintf("%.2f", t)
 	}
 	return fmt.Sprintf("%s (reasoning %.2f; thresholds %s)", out.Effort, out.Answer.ReasoningRequired, strings.Join(thresholds, ", "))
-}
-
-// legacyTarget is the Decision-1 target for an OpenRouter key.
-func legacyTarget(cfg *config.Config, key string) config.Target {
-	target, _ := cfg.Resolve("decision-1", config.Keys{OpenRouter: key})
-	return target
 }

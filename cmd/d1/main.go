@@ -2,11 +2,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/8prct/decision1-router/internal/claude"
@@ -18,42 +20,85 @@ import (
 const usage = `d1 - route each coding-CLI turn to the cheapest model that can do it
 
 Usage:
-  d1 claude [args...]     launch Claude Code with routing
-  d1 codex [args...]      launch Codex with routing
-  d1 route "<prompt>"     show how a prompt would be routed, without launching anything
-  d1 explain [session]    explain the latest routing decision
-  d1 stats [--since 7d]   summarise logged routing decisions
-  d1 config init|path     create or locate the config file
+  d1 [--classifier NAME] claude [args...]   launch Claude Code with routing
+  d1 [--classifier NAME] codex [args...]    launch Codex with routing
+  d1 route [--classifier NAME] "<prompt>"   show how a prompt would be routed; launches nothing
+  d1 explain [session]                      explain the latest routing decision
+  d1 stats [--since 7d]                     summarise logged routing decisions
+  d1 config init|path                       create or locate the config file
+
+NAME is auto, decision-1 (Microsoft-Decision-1) or jev (TypeSafe Jev). It overrides
+classifier.use in the config for this run; D1_CLASSIFIER does the same.
 `
+
+// splitGlobal peels a leading --classifier off the arguments. Only a flag before the
+// subcommand is d1's own: anything after `claude` or `codex` belongs to that CLI.
+func splitGlobal(args []string) (classifier string, rest []string, err error) {
+	if len(args) == 0 {
+		return "", args, nil
+	}
+	value, ok := "", false
+	switch {
+	case args[0] == "--classifier":
+		if len(args) < 2 {
+			return "", nil, errors.New("--classifier needs a value: " + strings.Join(config.ClassifierNames, ", "))
+		}
+		value, ok, rest = args[1], true, args[2:]
+	case strings.HasPrefix(args[0], "--classifier="):
+		value, ok, rest = strings.TrimPrefix(args[0], "--classifier="), true, args[1:]
+	}
+	if !ok {
+		return "", args, nil
+	}
+	if strings.TrimSpace(value) == "" {
+		return "", nil, errors.New("--classifier needs a value: " + strings.Join(config.ClassifierNames, ", "))
+	}
+	if !config.ValidChoice(value) {
+		return "", nil, fmt.Errorf("unknown classifier %q; choose one of %s", value, strings.Join(config.ClassifierNames, ", "))
+	}
+	return value, rest, nil
+}
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
+	flagChoice, args, err := splitGlobal(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "d1: %v\n", err)
+		return 2
+	}
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	// Checked before anything is launched, so a typo is reported rather than silently
+	// running the session unrouted.
+	choice := config.Choice(flagChoice)
+	if strings.TrimSpace(choice) != "" && !config.ValidChoice(choice) {
+		fmt.Fprintf(os.Stderr, "d1: D1_CLASSIFIER: unknown classifier %q; choose one of %s\n", choice, strings.Join(config.ClassifierNames, ", "))
 		return 2
 	}
 	switch args[0] {
 	case "config":
 		return runConfig(args[1:])
 	case "route":
-		return runRoute(args[1:])
+		return runRoute(choice, args[1:])
 	case "claude":
 		cfg, err := config.Load()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "d1: %v\n", err)
 			return 1
 		}
-		return claude.Run(cfg, args[1:])
+		return claude.Run(cfg, choice, args[1:])
 	case "codex":
 		cfg, err := config.Load()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "d1: %v\n", err)
 			return 1
 		}
-		return codex.Run(cfg, args[1:])
+		return codex.Run(cfg, choice, args[1:])
 	case "explain":
 		session := record.LatestSession()
 		if len(args) > 1 {

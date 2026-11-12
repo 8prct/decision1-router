@@ -205,17 +205,15 @@ func StatusLineArgs(dir, self string) []string {
 }
 
 // Run launches Claude Code behind the routing proxy and returns its exit code.
-func Run(cfg *config.Config, args []string) int {
+func Run(cfg *config.Config, choice string, args []string) int {
 	path, err := exec.LookPath("claude")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[d1] Claude Code is not installed, or `claude` is not on your PATH.\n"+
 			"[d1] d1 runs the real Claude Code CLI; install it first: https://code.claude.com/docs/en/setup")
 		return 1
 	}
-	key := config.LoadKeys().OpenRouter
-	if key == "" {
-		fmt.Fprintln(os.Stderr, "[d1] no OPENROUTER_API_KEY found - starting Claude Code without routing\n"+
-			"[d1] put OPENROUTER_API_KEY=... in ~/.config/d1-router/env to enable routing")
+	target, ok := launch.Classifier(cfg, choice, "Claude Code", os.Stderr)
+	if !ok {
 		return launch.Spawn(path, args, os.Environ(), func() {})
 	}
 
@@ -231,9 +229,9 @@ func Run(cfg *config.Config, args []string) int {
 	if upstream == "" {
 		upstream = DefaultUpstream
 	}
-	classifier := decision.New(cfg, legacyTarget(cfg, key))
+	classifier := decision.New(cfg, target)
 	classifier.Warm()
-	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr}
+	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr, Target: target}
 	port, closeProxy, err := StartProxy(cfg, engine, upstream)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[d1] could not start the routing proxy (%v) - starting Claude Code without routing\n", err)
@@ -256,16 +254,10 @@ func Run(cfg *config.Config, args []string) int {
 		}
 	}
 	if record.DebugEnabled() {
-		fmt.Fprintf(os.Stderr, "[d1] routing decisions -> %s\n", record.DebugPath())
+		fmt.Fprintf(os.Stderr, "[d1] classifier: %s via %s; routing decisions -> %s\n", target.Label, target.Provider, record.DebugPath())
 	}
 	return launch.Spawn(path, args, env, func() {
 		closeProxy()
 		RestoreSavedModel(settings, saved, had)
 	})
-}
-
-// legacyTarget is the Decision-1 target for an OpenRouter key.
-func legacyTarget(cfg *config.Config, key string) config.Target {
-	target, _ := cfg.Resolve("decision-1", config.Keys{OpenRouter: key})
-	return target
 }
