@@ -71,7 +71,13 @@ func Start(h Hooks) (port int, closeFn func(), err error) {
 		serve(h, w, r)
 	})}
 	go server.Serve(listener)
-	return listener.Addr().(*net.TCPAddr).Port, func() { server.Close() }, nil
+	// server.Close only closes listeners that Serve has already registered. If the proxy is
+	// closed before that goroutine gets going, the port would stay open, so the listener is
+	// closed directly as well.
+	return listener.Addr().(*net.TCPAddr).Port, func() {
+		server.Close()
+		listener.Close()
+	}, nil
 }
 
 func serve(h Hooks, w http.ResponseWriter, r *http.Request) {
