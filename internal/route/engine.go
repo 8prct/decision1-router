@@ -75,5 +75,11 @@ func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string
 	})
 	out.Tier, out.Reason = result.Tier, result.Reason
 	out.Model = e.Cfg.ModelFor(cli, result.Tier)
+	// The proxies overwrite this with the level actually sent; here it is the level that
+	// would be sent, so a Claude tier that does not accept effort reports none.
+	out.Effort = policy.Effort(e.Cfg, out.Answer)
+	if cli == "claude" && !e.Cfg.Tiers[result.Tier].Effort {
+		out.Effort = ""
+	}
 	return out
 }

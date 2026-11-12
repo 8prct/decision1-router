@@ -181,3 +181,49 @@ func TestAPIKeyPrecedence(t *testing.T) {
 		t.Errorf("process env should win: got %q", got)
 	}
 }
+
+func TestEffortDefaults(t *testing.T) {
+	e := Default().Effort
+	if !e.Enabled || strings.Join(e.Levels, ",") != "low,medium,high" ||
+		len(e.Thresholds) != 2 || e.Thresholds[0] != 0.35 || e.Thresholds[1] != 0.65 {
+		t.Errorf("effort defaults = %+v", e)
+	}
+}
+
+func TestEffortOverride(t *testing.T) {
+	writeConfig(t, "[effort]\nlevels = [\"low\", \"medium\", \"high\", \"xhigh\"]\nthresholds = [0.2, 0.5, 0.8]\n")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Effort.Levels) != 4 || c.Effort.Thresholds[2] != 0.8 || !c.Effort.Enabled {
+		t.Errorf("effort = %+v", c.Effort)
+	}
+	writeConfig(t, "[effort]\nenabled = false\n")
+	if c, err = Load(); err != nil || c.Effort.Enabled {
+		t.Errorf("effort = %+v, err %v", c.Effort, err)
+	}
+}
+
+func TestEffortRejectsInvalidShapes(t *testing.T) {
+	for name, body := range map[string]string{
+		"too few thresholds":  "[effort]\nlevels = [\"low\", \"medium\", \"high\"]\nthresholds = [0.5]\n",
+		"too many thresholds": "[effort]\nthresholds = [0.1, 0.5, 0.9]\n",
+		"not ascending":       "[effort]\nthresholds = [0.65, 0.35]\n",
+		"equal thresholds":    "[effort]\nthresholds = [0.5, 0.5]\n",
+		"above one":           "[effort]\nthresholds = [0.5, 1.5]\n",
+		"negative":            "[effort]\nthresholds = [-0.1, 0.5]\n",
+		"no levels":           "[effort]\nlevels = []\nthresholds = []\n",
+		"blank level":         "[effort]\nlevels = [\"low\", \"\", \"high\"]\n",
+	} {
+		path := writeConfig(t, body)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "effort") {
+			t.Errorf("%s: want an error naming the file and the effort section, got %v", name, err)
+		}
+	}
+	// A disabled section is not validated, so a half-edited one cannot stop the CLI launching.
+	writeConfig(t, "[effort]\nenabled = false\nthresholds = [0.9, 0.1]\n")
+	if _, err := Load(); err != nil {
+		t.Errorf("disabled effort section should not be validated: %v", err)
+	}
+}

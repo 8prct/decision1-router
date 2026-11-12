@@ -57,6 +57,44 @@ type Policy struct {
 	AllowLong                 bool    `toml:"allow_long"`
 }
 
+// EffortRouting maps the classifier's reasoning score to an effort level.
+type EffortRouting struct {
+	Enabled bool `toml:"enabled"`
+	// Levels are listed lowest first. Thresholds[i] is the reasoning score (0..1) at which
+	// Levels[i+1] starts, so there is one fewer threshold than levels.
+	Levels     []string  `toml:"levels"`
+	Thresholds []float64 `toml:"thresholds"`
+}
+
+func (e EffortRouting) validate() error {
+	if !e.Enabled {
+		return nil
+	}
+	if len(e.Levels) == 0 {
+		return errors.New("effort.levels must list at least one level")
+	}
+	for _, level := range e.Levels {
+		if strings.TrimSpace(level) == "" {
+			return errors.New("effort.levels must not contain an empty name")
+		}
+	}
+	if len(e.Thresholds) != len(e.Levels)-1 {
+		return fmt.Errorf("effort.thresholds needs %d values for %d levels, got %d",
+			len(e.Levels)-1, len(e.Levels), len(e.Thresholds))
+	}
+	previous := -1.0
+	for _, t := range e.Thresholds {
+		if t < 0 || t > 1 {
+			return fmt.Errorf("effort.thresholds value %v is outside 0..1", t)
+		}
+		if t <= previous {
+			return errors.New("effort.thresholds must be in strictly ascending order")
+		}
+		previous = t
+	}
+	return nil
+}
+
 type Log struct {
 	LogPrompts bool `toml:"log_prompts"`
 }
@@ -80,6 +118,7 @@ type tierTable struct {
 type Config struct {
 	Classifier Classifier      `toml:"classifier"`
 	Policy     Policy          `toml:"policy"`
+	Effort     EffortRouting   `toml:"effort"`
 	Log        Log             `toml:"log"`
 	TierTable  tierTable       `toml:"tiers"`
 	Questions  Questions       `toml:"questions"`
@@ -150,6 +189,9 @@ func Load() (*Config, error) {
 		if Rank(tier) < 0 {
 			return nil, fmt.Errorf("%s: %s = %q is not one of %s", path, key, tier, strings.Join(TierNames, ", "))
 		}
+	}
+	if err := c.Effort.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
 }

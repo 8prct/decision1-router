@@ -102,3 +102,43 @@ func TestDecide(t *testing.T) {
 		}
 	}
 }
+
+func TestEffort(t *testing.T) {
+	cfg := config.Default()
+	score := func(v float64) *decision.Answer { return &decision.Answer{Tier: "balanced", ReasoningRequired: v} }
+	cases := []struct {
+		name   string
+		answer *decision.Answer
+		want   string
+	}{
+		{"zero", score(0), "low"},
+		{"just below the first threshold", score(0.349), "low"},
+		{"on the first threshold", score(0.35), "medium"},
+		{"between thresholds", score(0.5), "medium"},
+		{"on the last threshold", score(0.65), "high"},
+		{"maximum", score(1), "high"},
+		{"no answer", nil, ""},
+	}
+	for _, c := range cases {
+		if got := Effort(cfg, c.answer); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	cfg.Effort.Levels = []string{"low", "medium", "high", "xhigh"}
+	cfg.Effort.Thresholds = []float64{0.2, 0.5, 0.8}
+	for v, want := range map[float64]string{0.1: "low", 0.2: "medium", 0.79: "high", 0.8: "xhigh"} {
+		if got := Effort(cfg, score(v)); got != want {
+			t.Errorf("four levels, score %v: got %q, want %q", v, got, want)
+		}
+	}
+
+	cfg.Effort.Levels, cfg.Effort.Thresholds = []string{"medium"}, nil
+	if got := Effort(cfg, score(0.9)); got != "medium" {
+		t.Errorf("single level: got %q", got)
+	}
+	cfg.Effort.Enabled = false
+	if got := Effort(cfg, score(0.9)); got != "" {
+		t.Errorf("disabled: got %q", got)
+	}
+}

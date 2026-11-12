@@ -23,6 +23,8 @@ type Decision struct {
 	Tier    string    `json:"tier,omitempty"`
 	Model   string    `json:"model,omitempty"`
 	Reason  string    `json:"reason,omitempty"`
+	// Effort is the effort level the router sent, "" when it left the CLI's own setting.
+	Effort string `json:"effort,omitempty"`
 	// Recommended is the classifier's raw tier before policy, "" when it gave none.
 	Recommended       string   `json:"recommended,omitempty"`
 	Confidence        *float64 `json:"confidence,omitempty"`

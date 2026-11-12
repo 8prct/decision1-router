@@ -113,3 +113,31 @@ func TestRouteWithoutAsker(t *testing.T) {
 		t.Errorf("outcome = %+v", out.Decision)
 	}
 }
+
+func TestRouteChoosesEffort(t *testing.T) {
+	ask := func(tier string, reasoning float64) *fakeAsker {
+		return &fakeAsker{answer: &decision.Answer{Tier: tier, Confidence: 0.9, HasConfidence: true, ReasoningRequired: reasoning}}
+	}
+	route := func(asker Asker, cli, prompt string) Outcome {
+		eng := &Engine{Cfg: config.Default(), Asker: asker}
+		return eng.Route(context.Background(), cli, "s", prompt, "strong", 0)
+	}
+	if out := route(ask("strong", 0.8), "claude", "hard problem"); out.Effort != "high" {
+		t.Errorf("effort = %q, want high", out.Effort)
+	}
+	if out := route(ask("balanced", 0.1), "claude", "easy"); out.Effort != "low" {
+		t.Errorf("effort = %q, want low", out.Effort)
+	}
+	if out := route(ask("fast", 0.8), "claude", "x"); out.Effort != "" {
+		t.Errorf("effort = %q; the fast Claude tier does not accept effort, so none would be sent", out.Effort)
+	}
+	if out := route(ask("fast", 0.8), "codex", "x"); out.Effort != "high" {
+		t.Errorf("effort = %q; the per-tier effort flag is Claude-specific", out.Effort)
+	}
+	if out := route(&fakeAsker{err: errors.New("boom")}, "claude", "x"); out.Effort != "" {
+		t.Errorf("effort = %q; no classifier answer means the CLI's own effort is kept", out.Effort)
+	}
+	if out := route(ask("fast", 0.8), "claude", "use opus for this"); out.Effort != "" {
+		t.Errorf("effort = %q; an override skips the classifier, so there is no score to map", out.Effort)
+	}
+}

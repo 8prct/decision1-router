@@ -18,6 +18,16 @@ default_tier = "strong"
 # The long tier can bill extra usage, so it is opt-in.
 allow_long = false
 
+[effort]
+# Choose the effort level for each new turn from Decision-1's reasoning_required score.
+# When off, or when the classifier gives no answer, the CLI's own effort setting is kept.
+enabled = true
+# Levels lowest first. thresholds[i] is the score (0..1) at which levels[i+1] starts, so
+# there is one fewer threshold than levels. Add "xhigh" or "max" with a third threshold
+# if your models accept them.
+levels = ["low", "medium", "high"]
+thresholds = [0.35, 0.65]
+
 [log]
 # Store the first 200 characters of each prompt in the decision log.
 log_prompts = true

@@ -66,6 +66,22 @@ func clamp(tier string, available []string) string {
 	return ""
 }
 
+// Effort maps the classifier's reasoning score to an effort level, or "" when effort routing
+// is off or there is no answer, in which case the CLI's own effort setting is left alone.
+func Effort(cfg *config.Config, answer *decision.Answer) string {
+	levels := cfg.Effort.Levels
+	if !cfg.Effort.Enabled || answer == nil || len(levels) == 0 {
+		return ""
+	}
+	index := 0
+	for _, threshold := range cfg.Effort.Thresholds {
+		if answer.ReasoningRequired >= threshold {
+			index++
+		}
+	}
+	return levels[min(index, len(levels)-1)]
+}
+
 // Decide is pure and total: any missing, malformed or unavailable input falls back to the
 // tier already in use.
 func Decide(cfg *config.Config, in Input) Result {
