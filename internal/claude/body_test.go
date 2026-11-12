@@ -242,3 +242,39 @@ func TestSanitizeTools(t *testing.T) {
 		t.Errorf("clean tool was re-encoded: %s", got)
 	}
 }
+
+func TestApplyEffort(t *testing.T) {
+	strong, fast := config.Default().Tiers["strong"], config.Default().Tiers["fast"]
+
+	b := mustParse(t, `{"output_config": {"effort": "low", "format": {"type": "json"}}, "messages": [ {"role":"user","content":"a < b"} ]}`)
+	if got := ApplyEffort(b, strong, "high"); got != "high" {
+		t.Errorf("applied = %q", got)
+	}
+	if got := string(b["output_config"]); got != `{"effort":"high","format":{"type": "json"}}` {
+		t.Errorf("output_config = %s", got)
+	}
+	if got := string(b["messages"]); got != `[ {"role":"user","content":"a < b"} ]` {
+		t.Errorf("messages changed: %s", got)
+	}
+
+	b = mustParse(t, `{"model":"x"}`)
+	if got := ApplyEffort(b, strong, "medium"); got != "medium" || string(b["output_config"]) != `{"effort":"medium"}` {
+		t.Errorf("applied %q, output_config = %s; it should be created when the CLI sent none", got, b["output_config"])
+	}
+
+	for name, c := range map[string]struct {
+		tier  config.Tier
+		level string
+	}{"tier without effort": {fast, "high"}, "no level": {strong, ""}} {
+		raw := `{"output_config":{"effort":"low"}}`
+		b = mustParse(t, raw)
+		if got := ApplyEffort(b, c.tier, c.level); got != "" || string(b.Encode()) != raw {
+			t.Errorf("%s: applied %q, body %s; want it untouched", name, got, b.Encode())
+		}
+	}
+
+	b = mustParse(t, `{"output_config":"unexpected"}`)
+	if got := ApplyEffort(b, strong, "high"); got != "" || string(b["output_config"]) != `"unexpected"` {
+		t.Errorf("an output_config that is not an object must be left alone: applied %q, %s", got, b["output_config"])
+	}
+}

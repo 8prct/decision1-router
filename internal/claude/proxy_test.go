@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
@@ -20,16 +22,27 @@ import (
 )
 
 type scriptedAsker struct {
-	mu    sync.Mutex
-	tier  string
-	calls int
+	mu        sync.Mutex
+	tier      string
+	reasoning float64
+	fail      bool
+	calls     int
 }
 
 func (s *scriptedAsker) Ask(context.Context, decision.Input) (*decision.Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
-	return &decision.Answer{Tier: s.tier, Confidence: 0.9, HasConfidence: true}, nil
+	if s.fail {
+		return nil, errors.New("classifier down")
+	}
+	return &decision.Answer{Tier: s.tier, Confidence: 0.9, HasConfidence: true, ReasoningRequired: s.reasoning}, nil
+}
+
+func (s *scriptedAsker) script(tier string, reasoning float64, fail bool) {
+	s.mu.Lock()
+	s.tier, s.reasoning, s.fail = tier, reasoning, fail
+	s.mu.Unlock()
 }
 
 func (s *scriptedAsker) set(tier string) {
@@ -79,7 +92,9 @@ func (h *harness) post(t *testing.T, path, body string) {
 	}
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { return newHarnessWith(t, func(*config.Config) {}) }
+
+func newHarnessWith(t *testing.T, tune func(*config.Config)) *harness {
 	t.Helper()
 	oldDir, oldLog := record.StatusDir, record.LogPath
 	root := t.TempDir()
@@ -97,6 +112,7 @@ func newHarness(t *testing.T) *harness {
 	}))
 	t.Cleanup(upstream.Close)
 	cfg := config.Default()
+	tune(cfg)
 	port, closeProxy, err := StartProxy(cfg, &route.Engine{Cfg: cfg, Asker: h.asker}, upstream.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -273,5 +289,106 @@ func TestDumpWritesPrivateFile(t *testing.T) {
 	data, _ := os.ReadFile(matches[0])
 	if !strings.Contains(string(data), `"d1-router"`) || !strings.Contains(string(data), "rename foo") {
 		t.Errorf("dump should hold the request as received: %s", data)
+	}
+}
+
+func lastEffort(t *testing.T, h *harness) string {
+	t.Helper()
+	var body struct {
+		OutputConfig struct {
+			Effort string `json:"effort"`
+		} `json:"output_config"`
+	}
+	if err := json.Unmarshal(h.last(), &body); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	return body.OutputConfig.Effort
+}
+
+// withEffort is a fresh turn in which the CLI itself asked for an effort level.
+func withEffort(session, first, prompt, effort string) string {
+	body := freshTurn(session, first, prompt)
+	return strings.Replace(body, `"tools":`, `"output_config":{"effort":"`+effort+`","format":{"type":"text"}},"tools":`, 1)
+}
+
+func TestRoutedEffortReplacesTheCLISetting(t *testing.T) {
+	h := newHarness(t)
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", withEffort("sess1", "hello", "find the deadlock", "low"))
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("upstream effort = %q, want the routed level", got)
+	}
+	if !strings.Contains(string(h.last()), `"format":{"type":"text"}`) {
+		t.Errorf("other output_config keys must survive: %s", h.last())
+	}
+	if st := record.ReadStatus("sess1"); st == nil || st.Effort != "high" || st.Model != "claude-opus-5-5" {
+		t.Errorf("status = %+v, want the applied effort recorded", st)
+	}
+	logged, _ := record.ReadLog(time.Time{})
+	if len(logged) != 1 || logged[0].Effort != "high" {
+		t.Errorf("decision log = %+v", logged)
+	}
+}
+
+func TestRoutedEffortIsAddedWhenTheCLISentNone(t *testing.T) {
+	h := newHarness(t)
+	h.asker.script("balanced", 0.1, false)
+	h.post(t, "/v1/messages", freshTurn("sess1", "hello", "rename foo"))
+	if got := lastEffort(t, h); got != "low" {
+		t.Errorf("upstream effort = %q, want low", got)
+	}
+}
+
+func TestEffortIsPinnedForTheTurn(t *testing.T) {
+	h := newHarness(t)
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", freshTurn("sess1", "hello", "find the deadlock"))
+	h.asker.script("strong", 0.0, false)
+	h.post(t, "/v1/messages", toolFollowUp("sess1", "hello"))
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("follow-up effort = %q; it must match the turn's opening request", got)
+	}
+	h.post(t, "/v1/messages/count_tokens", toolFollowUp("sess1", "hello"))
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("count_tokens effort = %q", got)
+	}
+}
+
+func TestFastTierSendsNoEffort(t *testing.T) {
+	h := newHarness(t)
+	h.asker.script("fast", 0.9, false)
+	h.post(t, "/v1/messages", withEffort("sess1", "hello", "rename foo", "high"))
+	if strings.Contains(string(h.last()), `"effort"`) {
+		t.Errorf("a tier that does not accept effort must not be sent one: %s", h.last())
+	}
+	if st := record.ReadStatus("sess1"); st == nil || st.Effort != "" {
+		t.Errorf("status effort = %q, want none recorded", st.Effort)
+	}
+}
+
+func TestClassifierFailureKeepsTheCLIEffort(t *testing.T) {
+	h := newHarness(t)
+	h.asker.script("", 0, true)
+	h.post(t, "/v1/messages", withEffort("sess1", "hello", "anything", "medium"))
+	if got := lastEffort(t, h); got != "medium" {
+		t.Errorf("upstream effort = %q; with no classifier answer the CLI's setting stands", got)
+	}
+	if st := record.ReadStatus("sess1"); st == nil || st.Effort != "" {
+		t.Errorf("status effort = %q, want none: the router did not choose one", st.Effort)
+	}
+	// A later turn that is classified must not inherit "no effort" from this one.
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", withEffort("sess1", "hello", "now a hard one", "medium"))
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("next turn effort = %q", got)
+	}
+}
+
+func TestEffortRoutingCanBeDisabled(t *testing.T) {
+	h := newHarnessWith(t, func(cfg *config.Config) { cfg.Effort.Enabled = false })
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", withEffort("sess1", "hello", "find the deadlock", "low"))
+	if got := lastEffort(t, h); got != "low" {
+		t.Errorf("upstream effort = %q; with effort routing off the CLI's setting stands", got)
 	}
 }

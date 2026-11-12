@@ -163,6 +163,27 @@ func ApplyTier(b Body, tier config.Tier, model string) {
 	}
 }
 
+// ApplyEffort sets output_config.effort to the routed level and returns the level sent, or
+// "" when nothing was set: there is no routed level, or the tier does not accept effort (in
+// which case ApplyTier has already removed the field). output_config is created when the
+// CLI sent none; its other keys are kept.
+func ApplyEffort(b Body, tier config.Tier, level string) string {
+	if level == "" || !tier.Effort {
+		return ""
+	}
+	oc := rawjson.Object{}
+	if raw, present := b["output_config"]; present {
+		parsed, err := rawjson.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		oc = parsed
+	}
+	oc["effort"] = rawjson.Marshal(level)
+	b["output_config"] = oc.Encode()
+	return level
+}
+
 // A context-management strategy that prunes thinking blocks is itself rejected once thinking
 // is gone, so it has to go with it.
 func dropThinkingEdits(b Body) {

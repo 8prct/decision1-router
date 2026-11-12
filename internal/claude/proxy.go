@@ -22,7 +22,7 @@ const DefaultUpstream = "https://api.anthropic.com"
 // maxConversations bounds the pinned-tier table; the oldest conversation is evicted.
 const maxConversations = 50
 
-type pinned struct{ tier, model string }
+type pinned struct{ tier, model, effort string }
 
 // conversations remembers the tier routed for each conversation's turn in flight. Follow-up
 // requests reuse it, and the cache-rebuild guard needs it to know what the prompt cache was
@@ -107,6 +107,7 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, r *ht
 		state = pinned{tier: cfg.Policy.DefaultTier, model: cfg.ModelFor("claude", cfg.Policy.DefaultTier)}
 	}
 	// Token counting for the same turn must not be classified a second time.
+	var routed *route.Outcome
 	if prompt := NewTurnPrompt(b); prompt != "" && r.URL.Path == "/v1/messages" {
 		// `claude -p` omits metadata on the first request, so the conversation key stands in
 		// as the id the decision is filed under.
@@ -115,15 +116,31 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, r *ht
 			session = key
 		}
 		out := eng.Route(r.Context(), "claude", session, prompt, state.tier, ContextTokens(b))
-		state = pinned{tier: out.Tier, model: out.Model}
-		convos.set(key, state)
-		record.WriteDecision(session, out.Decision)
-		record.Debugf("claude %s %s -> %s (%s) %dms ctx~%d", key, out.CurrentTier, out.Tier, out.Reason, out.LatencyMS, out.ContextTokens)
+		// An empty effort means the router chose none for this turn (no classifier answer),
+		// so the CLI's own setting stands for the whole turn.
+		state = pinned{tier: out.Tier, model: out.Model, effort: out.Effort}
+		routed = &out
 	}
 	// The sentinel is not a real model, so every routed request is rewritten, including
-	// follow-ups that reuse the tier chosen for the turn.
+	// follow-ups that reuse the tier and effort chosen for the turn.
 	ApplyTier(b, cfg.Tiers[state.tier], state.model)
+	state.effort = ApplyEffort(b, cfg.Tiers[state.tier], state.effort)
+	if routed != nil {
+		// Recorded after applying, so the status line and log show the effort actually sent.
+		routed.Effort = state.effort
+		convos.set(key, state)
+		record.WriteDecision(routed.Session, routed.Decision)
+		record.Debugf("claude %s %s -> %s effort=%s (%s) %dms ctx~%d", key, routed.CurrentTier, routed.Tier,
+			orUnchanged(routed.Effort), routed.Reason, routed.LatencyMS, routed.ContextTokens)
+	}
 	return b.Encode()
+}
+
+func orUnchanged(effort string) string {
+	if effort == "" {
+		return "unchanged"
+	}
+	return effort
 }
 
 func dump(raw []byte) {
