@@ -13,7 +13,8 @@ Please report vulnerabilities privately through GitHub: **Security → Report a 
 - **The proxy listens on loopback only**, on a random port, for the lifetime of the wrapped CLI.
 - **Everything `d1` writes stays under your home directory.** The config and key file are in `~/.config/d1-router`, and the decision log, debug log, session status files and the settings file passed to Claude Code are in `~/.local/state/d1-router`. Nothing goes in a shared temp directory that another user on the machine could create first.
 - **Directories are checked before use.** Before writing status or settings, `d1` refuses a directory that is a symlink or belongs to another user, then makes it `0700`. Files are created `0600`.
-- **The API key comes only from places you control:** the `OPENROUTER_API_KEY` environment variable or `~/.config/d1-router/env`. A `.env` in the current directory is ignored, so a cloned repository cannot have your prompts classified under its own account.
+- **API keys come only from places you control:** the `OPENROUTER_API_KEY`, `JEV_API_KEY` and `TYPESAFE_API_KEY` environment variables, `~/.config/d1-router/env`, and (for a TypeSafe key only) jev-router's `~/.jev-router.env`. A `.env` in the current directory is ignored, so a cloned repository cannot have your prompts classified under its own account.
+- **A key is only sent to the provider that issued it:** an OpenRouter key goes to the OpenRouter endpoint and a TypeSafe key to the TypeSafe endpoint, whichever classifier is chosen.
 - **Session ids are sanitised** before they become file names, so a request cannot write outside the status directory.
 
 ## Known issues
