@@ -191,3 +191,46 @@ func TestSummaryCountsEffort(t *testing.T) {
 		t.Errorf("summary lacks an Effort section:\n%s", out)
 	}
 }
+
+func TestExplanationNamesTheClassifier(t *testing.T) {
+	d := Decision{Prompt: "x", Tier: "strong", Model: "m", Reason: "classifier", CurrentTier: "strong"}
+	for classifier, want := range map[string]string{"jev": "Jev response", "decision-1": "Decision-1 response", "": "Classifier response"} {
+		d.Classifier = classifier
+		if out := FormatExplanation(&Status{Decision: d}); !strings.Contains(out, want) {
+			t.Errorf("classifier %q: explanation lacks %q:\n%s", classifier, want, out)
+		}
+	}
+}
+
+func TestSummaryComparesClassifiers(t *testing.T) {
+	ds := []Decision{
+		{Tier: "fast", Classifier: "jev", LatencyMS: 300, Confidence: ptr(0.8), Cost: 0.00003, CostReported: true},
+		{Tier: "fast", Classifier: "jev", LatencyMS: 320, Confidence: ptr(0.6), Cost: 0, CostReported: false},
+		{Tier: "strong", Classifier: "decision-1", LatencyMS: 600, Confidence: ptr(1.0), Cost: 0.00002, CostReported: true},
+		{Tier: "strong", Reason: "override"},
+	}
+	s := Summarize(ds)
+	if s.ByClassifier["jev"] != 2 || s.ByClassifier["decision-1"] != 1 || s.ByClassifier["none"] != 1 {
+		t.Errorf("by classifier = %v", s.ByClassifier)
+	}
+	if s.CostUnreported != 1 {
+		t.Errorf("unreported cost turns = %d, want 1 (the override was never classified, so it does not count)", s.CostUnreported)
+	}
+	out := FormatSummary(s)
+	section := strings.Index(out, "\nClassifier\n")
+	if section < 0 {
+		t.Fatalf("summary lacks a Classifier section:\n%s", out)
+	}
+	for _, want := range []string{"jev", "decision-1", "p50 300 ms", "p50 600 ms", "confidence 0.70", "confidence 1.00"} {
+		if !strings.Contains(out[section:], want) {
+			t.Errorf("classifier section lacks %q:\n%s", want, out[section:])
+		}
+	}
+	if !strings.Contains(out, "$0.000050 (not reported for 1 turn)") {
+		t.Errorf("cost line should flag the turn with no reported cost:\n%s", out)
+	}
+	all := Summarize(ds[:1])
+	if out := FormatSummary(all); strings.Contains(out, "not reported") {
+		t.Errorf("no caveat when every cost was reported:\n%s", out)
+	}
+}

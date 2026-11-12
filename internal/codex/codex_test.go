@@ -372,3 +372,11 @@ func TestDecisionEventsNameTheEffort(t *testing.T) {
 		t.Errorf("events = %s", events)
 	}
 }
+
+func TestPickerEntryDoesNotNameOneClassifier(t *testing.T) {
+	var c Catalog
+	models, _ := decodeCatalog(t, c.Rewrite(config.Default(), []byte(catalogJSON)))
+	if d := models[0].Description; d == "" || strings.Contains(d, "Decision-1") || strings.Contains(d, "Jev") {
+		t.Errorf("description = %q; the classifier is the user's choice, so the picker row should not name one", d)
+	}
+}

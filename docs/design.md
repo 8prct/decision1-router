@@ -61,6 +61,8 @@ Every result is clamped to available tiers: prefer the nearest stronger tier, ne
 
 **Claude tier application:** set `model`. If the tier has `thinking = false`: delete `thinking`, drop `context_management.edits` entries whose `type` contains "thinking" (delete `context_management` if that empties it). If `effort = false`: delete `output_config.effort` (delete `output_config` if empty). Also port `sanitizeSchema` for `tools[].input_schema` (boolean `exclusiveMinimum`/`exclusiveMaximum` → numeric or removed), re-encoding `tools` only when something changed.
 
+**Classifier selection:** the classifier is Decision-1 or Jev. The choice is `--classifier` (before the subcommand, or on `d1 route`), else `D1_CLASSIFIER`, else `classifier.use`, else `auto`. Keys come from the environment, then `~/.config/d1-router/env`, then jev-router's `~/.jev-router.env` (TypeSafe keys only); a `./.env` is never read. `auto` is Decision-1 with an OpenRouter key, otherwise Jev with a TypeSafe key. Explicit `jev` goes to TypeSafe's API when a TypeSafe key exists and through OpenRouter otherwise; explicit `decision-1` needs an OpenRouter key. A key is only ever sent to the provider that issued it. Both providers take the same request body and return the same answer shape, so one client serves both; TypeSafe's response has no cost, which is recorded as "not reported". An unknown classifier name is an error before anything launches; a choice with no usable key prints what is missing and starts the CLI without routing. Each decision records which classifier was asked.
+
 **Effort:** each classified turn gets an effort level from the `reasoning_required` score: the level index is the number of `effort.thresholds` the score has reached. The level replaces the CLI's own effort and is pinned for the turn with the model. No classifier answer (failure, or an override that skips the classifier) means no level, and the CLI's effort is left as sent. Claude: set `output_config.effort`, creating `output_config` if absent; a tier with `effort = false` is sent none. Codex: set `reasoning.effort`; a level the routed model does not support falls to the model's default, and a request with no `reasoning` object only gains one when the catalog says the model supports the level. The recorded effort is the level actually sent.
 
 **Codex specifics (ported from jev `src/codex-proxy.mjs`):** upstream is `https://chatgpt.com/backend-api/codex` when the path matches `/models` or the request has a `chatgpt-account-id` header, else `https://api.openai.com/v1`. The `/models` response gets a `d1-router` entry prepended (cloned from the balanced model's entry, `display_name` "D1 Router", `visibility: "list"`, `priority: 0`, `upgrade: null`) and is cached for effort clamping: if `reasoning.effort` is not in the routed model's `supported_reasoning_levels`, set it to that model's `default_reasoning_level`. On a routed 2xx SSE response, inject three events after the first SSE event (`response.output_item.added`, `response.output_text.delta`, `response.output_item.done`, a `commentary`-phase assistant message) reading `[d1] routed this turn to <model> (<reason>, confidence 0.NN).`
@@ -75,8 +77,12 @@ Every result is clamped to available tiers: prefer the nearest stronger tier, ne
 
 ```toml
 [classifier]
-model = "microsoft/microsoft-decision-1"
-endpoint = "https://openrouter.ai/api/alpha/decisions"
+use = "auto"                                # "auto", "decision-1" or "jev"
+decision1_model = "microsoft/microsoft-decision-1"
+jev_model = "jev-latest"                    # with a TypeSafe key
+jev_openrouter_model = "typesafe/jev-1.13"  # with an OpenRouter key
+openrouter_endpoint = "https://openrouter.ai/api/alpha/decisions"
+typesafe_endpoint = "https://api.typesafe.ai/v1/systemone"
 timeout_ms = 1500        # per attempt
 deadline_ms = 3000       # whole routing call
 max_retries = 1

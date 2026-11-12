@@ -79,7 +79,7 @@ func (c *Catalog) Rewrite(cfg *config.Config, raw []byte) []byte {
 
 	template["slug"] = rawjson.Marshal(Sentinel)
 	template["display_name"] = rawjson.Marshal("D1 Router")
-	template["description"] = rawjson.Marshal("Decision-1 picks the cheapest model that can complete each turn.")
+	template["description"] = rawjson.Marshal("Routes each turn to the cheapest model that can complete it.")
 	template["visibility"] = rawjson.Marshal("list")
 	template["supported_in_api"] = rawjson.Marshal(true)
 	template["priority"] = rawjson.Marshal(0)

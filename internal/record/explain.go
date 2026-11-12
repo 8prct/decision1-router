@@ -58,6 +58,17 @@ func decisionLabel(reason string) string {
 	return "classifier recommendation"
 }
 
+// classifierLabel is the display name of the classifier that was asked.
+func classifierLabel(name string) string {
+	switch name {
+	case "decision-1":
+		return "Decision-1"
+	case "jev":
+		return "Jev"
+	}
+	return "Classifier"
+}
+
 // effortLabel names the routed effort, or says that the CLI's own setting was kept.
 func effortLabel(effort string) string {
 	if effort == "" {
@@ -95,7 +106,7 @@ func FormatExplanation(s *Status) string {
 		row("Current tier: "+orNone(s.CurrentTier)),
 		row(fmt.Sprintf("Context tokens: %d", s.ContextTokens)),
 		row(""),
-		row("Decision-1 response"),
+		row(classifierLabel(s.Classifier)+" response"),
 		row("Task complexity     "+metric(s.TaskComplexity)),
 		row("Reasoning required  "+metric(s.ReasoningRequired)),
 		row("Tool complexity     "+metric(s.ToolComplexity)),
