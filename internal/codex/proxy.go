@@ -27,7 +27,7 @@ const (
 	maxCatalogBytes  = 8 << 20
 )
 
-type pinned struct{ tier, model string }
+type pinned struct{ tier, model, effort string }
 
 type conversations struct {
 	mu    sync.Mutex
@@ -122,18 +122,30 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, catal
 	if !known {
 		state = pinned{tier: cfg.Policy.DefaultTier, model: cfg.ModelFor("codex", cfg.Policy.DefaultTier)}
 	}
+	var routed *route.Outcome
 	if prompt != "" {
 		out := eng.Route(r.Context(), "codex", statusID, prompt, state.tier, ContextTokens(b))
-		state = pinned{tier: out.Tier, model: out.Model}
-		convos.set(key, state)
-		record.WriteDecision(statusID, out.Decision)
-		record.Debugf("codex %s %s -> %s (%s) %dms", key, out.CurrentTier, out.Tier, out.Reason, out.LatencyMS)
-		// The decision is announced in the response stream, which therefore has to arrive
-		// uncompressed.
-		proxy.SetState(r, out.Decision)
-		r.Header.Del("Accept-Encoding")
+		// An empty effort means the router chose none for this turn (no classifier answer),
+		// so the CLI's own setting stands for the whole turn.
+		state = pinned{tier: out.Tier, model: out.Model, effort: out.Effort}
+		routed = &out
 	}
 	b["model"] = rawjson.Marshal(state.model)
-	catalog.ClampEffort(b, state.model)
+	state.effort = catalog.ApplyEffort(b, state.model, state.effort)
+	if routed != nil {
+		// Recorded after applying, so the announcement and log show the effort actually sent.
+		routed.Effort = state.effort
+		convos.set(key, state)
+		record.WriteDecision(statusID, routed.Decision)
+		effort := routed.Effort
+		if effort == "" {
+			effort = "unchanged"
+		}
+		record.Debugf("codex %s %s -> %s effort=%s (%s) %dms", key, routed.CurrentTier, routed.Tier, effort, routed.Reason, routed.LatencyMS)
+		// The decision is announced in the response stream, which therefore has to arrive
+		// uncompressed.
+		proxy.SetState(r, routed.Decision)
+		r.Header.Del("Accept-Encoding")
+	}
 	return b.Encode()
 }

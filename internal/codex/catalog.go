@@ -89,6 +89,37 @@ func (c *Catalog) Rewrite(cfg *config.Config, raw []byte) []byte {
 	return catalog.Encode()
 }
 
+// ApplyEffort sets reasoning.effort to the routed level for the model the turn landed on and
+// returns the level sent, or "" when the router set none.
+//
+// A level the model does not support falls to that model's default. For a request with no
+// reasoning object the level is only added when the catalog says the model supports it, so
+// reasoning is never invented for a model whose capabilities are unknown. With no routed
+// level the CLI's own effort is kept, lowered only if the model cannot accept it.
+func (c *Catalog) ApplyEffort(b rawjson.Object, model, level string) string {
+	if level == "" {
+		c.ClampEffort(b, model)
+		return ""
+	}
+	c.mu.Lock()
+	info, known := c.models[model]
+	c.mu.Unlock()
+	reasoning, err := rawjson.Parse(b["reasoning"])
+	if err != nil {
+		if !known || !slices.Contains(info.efforts, level) {
+			return ""
+		}
+		reasoning = rawjson.Object{}
+	}
+	reasoning["effort"] = rawjson.Marshal(level)
+	b["reasoning"] = reasoning.Encode()
+	c.ClampEffort(b, model)
+	if sent, err := rawjson.Parse(b["reasoning"]); err == nil {
+		return sent.String("effort")
+	}
+	return ""
+}
+
 // ClampEffort lowers a reasoning effort the routed model does not support to that model's
 // default. Codex composes the request for the picker row, not for the model it lands on.
 func (c *Catalog) ClampEffort(b rawjson.Object, model string) {

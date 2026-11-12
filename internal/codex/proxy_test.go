@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,16 +21,27 @@ import (
 )
 
 type scriptedAsker struct {
-	mu    sync.Mutex
-	tier  string
-	calls int
+	mu        sync.Mutex
+	tier      string
+	reasoning float64
+	fail      bool
+	calls     int
 }
 
 func (s *scriptedAsker) Ask(context.Context, decision.Input) (*decision.Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
-	return &decision.Answer{Tier: s.tier, Confidence: 0.9, HasConfidence: true}, nil
+	if s.fail {
+		return nil, errors.New("classifier down")
+	}
+	return &decision.Answer{Tier: s.tier, Confidence: 0.9, HasConfidence: true, ReasoningRequired: s.reasoning}, nil
+}
+
+func (s *scriptedAsker) script(tier string, reasoning float64, fail bool) {
+	s.mu.Lock()
+	s.tier, s.reasoning, s.fail = tier, reasoning, fail
+	s.mu.Unlock()
 }
 
 type seen struct {
@@ -143,7 +155,7 @@ func TestFreshTurnIsRoutedAndAnnounced(t *testing.T) {
 		t.Errorf("a routed request must ask for an uncompressed stream, got Accept-Encoding %q", last.encoding)
 	}
 	created := strings.Index(body, "response.created")
-	announce := strings.Index(body, "[d1] routed this turn to gpt-5.6-luna (classifier, confidence 0.90).")
+	announce := strings.Index(body, "[d1] routed this turn to gpt-5.6-luna, effort low (classifier, confidence 0.90).")
 	completed := strings.Index(body, "response.completed")
 	if created < 0 || announce < created || completed < announce {
 		t.Errorf("announcement should sit between the first and second events:\n%s", body)
@@ -267,5 +279,77 @@ func TestArgs(t *testing.T) {
 		if !slices.Equal(got, slices.Concat(overrides, user)) {
 			t.Errorf("a model the user passed must win: %q", got)
 		}
+	}
+}
+
+func lastEffort(t *testing.T, h *harness) string {
+	t.Helper()
+	var body struct {
+		Reasoning struct {
+			Effort string `json:"effort"`
+		} `json:"reasoning"`
+	}
+	if err := json.Unmarshal([]byte(h.last().body), &body); err != nil {
+		t.Fatalf("upstream body is not JSON: %v", err)
+	}
+	return body.Reasoning.Effort
+}
+
+func TestRoutedEffortReplacesTheCLISetting(t *testing.T) {
+	h := newHarness(t)
+	h.do(t, "GET", "/models", "")
+	h.asker.script("strong", 0.9, false)
+	_, body := h.do(t, "POST", "/responses", turn("d1-router", "k1", "find the deadlock"))
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("upstream effort = %q, want the routed level (the CLI asked for xhigh)", got)
+	}
+	if !strings.Contains(body, "[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.90).") {
+		t.Errorf("announcement should name the effort:\n%s", body)
+	}
+	if st := record.ReadStatus("codex-test"); st == nil || st.Effort != "high" {
+		t.Errorf("status = %+v, want the applied effort recorded", st)
+	}
+}
+
+func TestUnsupportedRoutedEffortFallsToModelDefault(t *testing.T) {
+	h := newHarness(t)
+	h.do(t, "GET", "/models", "")
+	// The balanced model supports only low and medium; a routed "high" lands on its default.
+	h.asker.script("balanced", 0.9, false)
+	_, body := h.do(t, "POST", "/responses", turn("d1-router", "k1", "find the deadlock"))
+	if got := lastEffort(t, h); got != "medium" {
+		t.Errorf("upstream effort = %q, want the model's default", got)
+	}
+	if !strings.Contains(body, "effort medium") {
+		t.Errorf("announcement should name the effort actually sent:\n%s", body)
+	}
+}
+
+func TestEffortIsPinnedForTheTurn(t *testing.T) {
+	h := newHarness(t)
+	h.do(t, "GET", "/models", "")
+	h.asker.script("strong", 0.9, false)
+	h.do(t, "POST", "/responses", turn("d1-router", "k1", "find the deadlock"))
+	h.asker.script("strong", 0.0, false)
+	follow := strings.Replace(followUp("d1-router", "k1"), `"input":`, `"reasoning":{"effort":"medium"},"input":`, 1)
+	h.do(t, "POST", "/responses", follow)
+	if got := lastEffort(t, h); got != "high" {
+		t.Errorf("follow-up effort = %q; it must match the turn's opening request", got)
+	}
+}
+
+func TestClassifierFailureKeepsTheCLIEffort(t *testing.T) {
+	h := newHarness(t)
+	h.do(t, "GET", "/models", "")
+	h.asker.script("", 0, true)
+	_, body := h.do(t, "POST", "/responses", strings.Replace(turn("d1-router", "k1", "anything"), "xhigh", "medium", 1))
+	if got := lastEffort(t, h); got != "medium" {
+		t.Errorf("upstream effort = %q; with no classifier answer the CLI's setting stands", got)
+	}
+	if strings.Contains(body, "effort") {
+		t.Errorf("no effort was chosen, so none should be announced:\n%s", body)
+	}
+	if st := record.ReadStatus("codex-test"); st == nil || st.Effort != "" {
+		t.Errorf("status effort = %q, want none", st.Effort)
 	}
 }

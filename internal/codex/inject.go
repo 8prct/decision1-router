@@ -18,14 +18,18 @@ import (
 // the proxy rewrote to, so this is the only place the decision is visible.
 func DecisionEvents(d record.Decision) []byte {
 	reason, _, _ := strings.Cut(d.Reason, "/")
+	target := d.Model
+	if d.Effort != "" {
+		target += ", effort " + d.Effort
+	}
 	var text string
 	switch {
 	case strings.HasPrefix(reason, "classifier-unavailable"):
-		text = fmt.Sprintf("[d1] classifier unavailable; using %s.", d.Model)
+		text = fmt.Sprintf("[d1] classifier unavailable; using %s.", target)
 	case d.Confidence != nil:
-		text = fmt.Sprintf("[d1] routed this turn to %s (%s, confidence %.2f).", d.Model, reason, *d.Confidence)
+		text = fmt.Sprintf("[d1] routed this turn to %s (%s, confidence %.2f).", target, reason, *d.Confidence)
 	default:
-		text = fmt.Sprintf("[d1] routed this turn to %s (%s).", d.Model, reason)
+		text = fmt.Sprintf("[d1] routed this turn to %s (%s).", target, reason)
 	}
 
 	random := make([]byte, 8)

@@ -326,3 +326,49 @@ func TestInjectClosesUnderlyingBody(t *testing.T) {
 		t.Error("closing the wrapper must close the upstream body")
 	}
 }
+
+func TestApplyEffort(t *testing.T) {
+	var c Catalog
+	c.Rewrite(config.Default(), []byte(catalogJSON))
+	cases := []struct {
+		name, body, model, level string
+		want, wantReasoning      string
+	}{
+		{"supported level replaces the CLI's", `{"reasoning":{"effort":"medium","summary":"auto"}}`, "gpt-5.6-sol", "high",
+			"high", `{"effort":"high","summary":"auto"}`},
+		{"supported level is added when the CLI sent none", `{}`, "gpt-5.6-sol", "high",
+			"high", `{"effort":"high"}`},
+		{"unsupported level falls to the model default", `{"reasoning":{"effort":"low"}}`, "gpt-5.6-luna", "high",
+			"low", `{"effort":"low"}`},
+		{"unsupported level is not invented for a request without reasoning", `{}`, "gpt-5.6-luna", "high",
+			"", ``},
+		{"unknown model with reasoning", `{"reasoning":{"effort":"low"}}`, "mystery", "high",
+			"high", `{"effort":"high"}`},
+		{"unknown model without reasoning is left alone", `{}`, "mystery", "high",
+			"", ``},
+		{"no routed level clamps as before and reports none", `{"reasoning":{"effort":"xhigh"}}`, "gpt-5.6-terra", "",
+			"", `{"effort":"medium"}`},
+		{"no routed level leaves a supported effort alone", `{"reasoning": {"effort": "high"}}`, "gpt-5.6-sol", "",
+			"", `{"effort": "high"}`},
+	}
+	for _, tc := range cases {
+		b := parse(t, tc.body)
+		if got := c.ApplyEffort(b, tc.model, tc.level); got != tc.want {
+			t.Errorf("%s: applied %q, want %q", tc.name, got, tc.want)
+		}
+		if got := string(b["reasoning"]); got != tc.wantReasoning {
+			t.Errorf("%s: reasoning = %s, want %s", tc.name, got, tc.wantReasoning)
+		}
+	}
+}
+
+func TestDecisionEventsNameTheEffort(t *testing.T) {
+	events := string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Effort: "high", Reason: "classifier", Confidence: confidence(0.9)}))
+	if !strings.Contains(events, "[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.90).") {
+		t.Errorf("events = %s", events)
+	}
+	events = string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Effort: "low", Reason: "override"}))
+	if !strings.Contains(events, "[d1] routed this turn to gpt-5.6-sol, effort low (override).") {
+		t.Errorf("events = %s", events)
+	}
+}
