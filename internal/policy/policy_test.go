@@ -142,3 +142,22 @@ func TestEffort(t *testing.T) {
 		t.Errorf("disabled: got %q", got)
 	}
 }
+
+// On a conversation's first turn nothing has been cached on any model yet, so a large
+// context is no reason to refuse a downgrade.
+func TestDecideFirstTurnIgnoresTheCacheGuard(t *testing.T) {
+	cfg := config.Default()
+	in := Input{Prompt: "x", Answer: answer("fast", 0.9), Current: "strong", Available: []string{"fast", "balanced", "strong"}, ContextTokens: 30000}
+	if got := Decide(cfg, in); got.Tier != "strong" {
+		t.Fatalf("later turns keep the guard: %+v", got)
+	}
+	in.FirstTurn = true
+	if got := Decide(cfg, in); got != (Result{"fast", "classifier", true}) {
+		t.Errorf("first turn: got %+v, want a downgrade to fast", got)
+	}
+	// Low confidence still refuses a downgrade on the first turn.
+	in.Answer = answer("fast", 0.1)
+	if got := Decide(cfg, in); got.Tier != "strong" {
+		t.Errorf("first turn with low confidence: got %+v", got)
+	}
+}

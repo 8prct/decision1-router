@@ -16,6 +16,9 @@ type Input struct {
 	Current       string           // tier in use, i.e. what the prompt cache was built on
 	Available     []string
 	ContextTokens int
+	// FirstTurn is true for a conversation's first routed turn. Nothing has been cached on
+	// any model yet, so the cache guard does not apply.
+	FirstTurn bool
 }
 
 type Result struct {
@@ -116,7 +119,7 @@ func Decide(cfg *config.Config, in Input) Result {
 			return settle(config.TierNames[ceiling], "low-confidence-capped")
 		}
 	}
-	if target < current && in.ContextTokens > cfg.Policy.DowngradeMaxContextTokens {
+	if target < current && !in.FirstTurn && in.ContextTokens > cfg.Policy.DowngradeMaxContextTokens {
 		return settle(in.Current, "downgrade-not-worth-cache-rebuild")
 	}
 	return settle(in.Answer.Tier, "classifier")

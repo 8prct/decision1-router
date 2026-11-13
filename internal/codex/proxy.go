@@ -124,7 +124,11 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, catal
 	}
 	var routed *route.Outcome
 	if prompt != "" {
-		out := eng.Route(r.Context(), "codex", statusID, prompt, state.tier, ContextTokens(b))
+		routeTurn := eng.Route
+		if !known {
+			routeTurn = eng.RouteFirstTurn
+		}
+		out := routeTurn(r.Context(), "codex", statusID, prompt, state.tier, ContextTokens(b))
 		// An empty effort means the router chose none for this turn (no classifier answer),
 		// so the CLI's own setting stands for the whole turn.
 		state = pinned{tier: out.Tier, model: out.Model, effort: out.Effort}

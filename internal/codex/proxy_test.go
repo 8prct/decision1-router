@@ -353,3 +353,25 @@ func TestClassifierFailureKeepsTheCLIEffort(t *testing.T) {
 		t.Errorf("status effort = %q, want none", st.Effort)
 	}
 }
+
+// A new Codex session already carries tens of thousands of tokens of instructions and tool
+// definitions, so the cache guard must not apply before anything has been cached.
+func TestFirstTurnOfALargeSessionCanStillDowngrade(t *testing.T) {
+	h := newHarness(t)
+	big := strings.Repeat("x", 120000) // about 30000 tokens, over the 20000 guard
+	first := fmt.Sprintf(`{"model":"d1-router","prompt_cache_key":"big","input":[%s,{"role":"developer","content":%q},{"role":"user","content":"rename foo"}]}`, tools, big)
+	h.do(t, "POST", "/responses", first)
+	if got := h.lastModel(t); got != "gpt-5.6-luna" {
+		t.Errorf("first turn model = %q, want the fast tier", got)
+	}
+	h.asker.script("strong", 0.9, false)
+	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "now a hard one", 1))
+	if got := h.lastModel(t); got != "gpt-5.6-sol" {
+		t.Errorf("second turn model = %q, want an upgrade", got)
+	}
+	h.asker.script("fast", 0.0, false)
+	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "easy again", 1))
+	if got := h.lastModel(t); got != "gpt-5.6-sol" {
+		t.Errorf("third turn model = %q; once the conversation is cached on a model, the guard applies", got)
+	}
+}

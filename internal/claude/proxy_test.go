@@ -392,3 +392,19 @@ func TestEffortRoutingCanBeDisabled(t *testing.T) {
 		t.Errorf("upstream effort = %q; with effort routing off the CLI's setting stands", got)
 	}
 }
+
+func TestFirstTurnOfALargeConversationCanStillDowngrade(t *testing.T) {
+	h := newHarness(t)
+	big := strings.Repeat("x", 120000) // about 30000 tokens, over the 20000 guard
+	h.post(t, "/v1/messages", freshTurn("sess1", big, "rename foo"))
+	if got := h.lastModel(t); got != "claude-haiku-5-5" {
+		t.Errorf("first turn model = %q, want the fast tier", got)
+	}
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", freshTurn("sess1", big, "now a hard one"))
+	h.asker.script("fast", 0.0, false)
+	h.post(t, "/v1/messages", freshTurn("sess1", big, "easy again"))
+	if got := h.lastModel(t); got != "claude-opus-5-5" {
+		t.Errorf("third turn model = %q; once the conversation is cached on a model, the guard applies", got)
+	}
+}

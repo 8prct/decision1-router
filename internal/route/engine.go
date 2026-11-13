@@ -40,6 +40,18 @@ type Outcome struct {
 // missing, slow, down or rejecting the key leaves the turn on the current tier. It does not
 // record anything; callers publish the outcome if they want it kept.
 func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string, contextTokens int) Outcome {
+	return e.route(ctx, cli, session, prompt, current, contextTokens, false)
+}
+
+// RouteFirstTurn is Route for a conversation's first routed turn, when no prompt cache has
+// been built on any model and so the cache guard has nothing to protect. A new session can
+// already carry tens of thousands of tokens of instructions and tool definitions; without
+// this, such a session could never be routed down.
+func (e *Engine) RouteFirstTurn(ctx context.Context, cli, session, prompt, current string, contextTokens int) Outcome {
+	return e.route(ctx, cli, session, prompt, current, contextTokens, true)
+}
+
+func (e *Engine) route(ctx context.Context, cli, session, prompt, current string, contextTokens int, firstTurn bool) Outcome {
 	available := e.Cfg.Available()
 	out := Outcome{Decision: record.Decision{
 		At: time.Now(), CLI: cli, Session: session, Prompt: prompt,
@@ -80,7 +92,7 @@ func (e *Engine) Route(ctx context.Context, cli, session, prompt, current string
 
 	result := policy.Decide(e.Cfg, policy.Input{
 		Prompt: prompt, Answer: out.Answer, Current: current,
-		Available: available, ContextTokens: contextTokens,
+		Available: available, ContextTokens: contextTokens, FirstTurn: firstTurn,
 	})
 	out.Tier, out.Reason = result.Tier, result.Reason
 	out.Model = e.Cfg.ModelFor(cli, result.Tier)

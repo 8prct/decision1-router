@@ -181,3 +181,15 @@ func TestRouteCopiesCostReported(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteFirstTurnCanDowngradeALargeContext(t *testing.T) {
+	asker := &fakeAsker{answer: &decision.Answer{Tier: "fast", Confidence: 0.9, HasConfidence: true}}
+	eng := &Engine{Cfg: config.Default(), Asker: asker}
+	if out := eng.Route(context.Background(), "codex", "s", "x", "strong", 30000); out.Tier != "strong" {
+		t.Errorf("later turn: tier = %q, want the cache guard to hold", out.Tier)
+	}
+	out := eng.RouteFirstTurn(context.Background(), "codex", "s", "x", "strong", 30000)
+	if out.Tier != "fast" || out.Model != "gpt-5.6-luna" || out.ContextTokens != 30000 {
+		t.Errorf("first turn: %+v", out.Decision)
+	}
+}
