@@ -22,7 +22,7 @@ This is the reference for how `d1` behaves internally. The [README](../README.md
 
 ### Behaviour
 
-**Fresh-turn detection (Claude, `/v1/messages`):** request has a non-empty `tools` array, last message has role `user`, its content has no `tool_result` block; prompt = its text blocks joined by `\n`, with `<system-reminder>…</system-reminder>` removed and trimmed. Empty means not a fresh turn.
+**Fresh-turn detection (Claude, `/v1/messages`):** request has a non-empty `tools` array; the last message that is not role `system` has role `user` (Claude Code 2.1.322 appends system-role messages carrying hook context and tool additions after the prompt); its content has no `tool_result` block; prompt = its text blocks joined by `\n`, with `<system-reminder>` blocks and the record of local commands (`<local-command-caveat>`, `<command-name>`, `<command-message>`, `<command-args>`, `<local-command-stdout>`, `<local-command-stderr>`) removed and trimmed. Empty means not a fresh turn. Claude Code's own background requests are not fresh turns either: a prompt opening with `[SUGGESTION MODE:` or `The user stepped away and is coming back.`
 
 **Fresh-turn detection (Codex, `POST …/responses`):** `input` is an array containing an item of type `additional_tools`; scanning `input` from the end, stop with "not fresh" at a `function_call_output` or `custom_tool_call_output`; the first `role: user` item with non-empty cleaned text is the prompt. Cleaning removes `<system-reminder>`/`<system_reminder>`, `<current_datetime>`, `<environment_context>` blocks. A prompt starting `Generate a concise, single-line task title` is auxiliary and ignored.
 
@@ -48,7 +48,7 @@ This is the reference for how `d1` behaves internally. The [README](../README.md
 1. Prompt names a tier (`use|switch to` + alias) → that tier, reason `override`.
 2. No classifier answer, or an unknown tier → keep current, reason `classifier-unavailable`.
 3. Confidence < `min_confidence` (0.3): a downgrade is refused (`low-confidence-no-downgrade`); an upgrade is capped at max(current, `uncertain_ceiling` = `balanced`) (`low-confidence-capped`).
-4. Downgrade while context > `downgrade_max_context_tokens` (20000) → keep current (`downgrade-not-worth-cache-rebuild`).
+4. Downgrade while context > `downgrade_max_context_tokens` (20000) → keep current (`downgrade-not-worth-cache-rebuild`) Skipped on a conversation's first routed turn, when nothing is cached yet.
 5. Otherwise the classifier's tier, reason `classifier`.
 
 Every result is clamped to available tiers: prefer the nearest stronger tier, never stepping up into `long` unless `long` was the target; else the nearest weaker; else current. A clamp appends `+unavailable`; a result equal to current appends `/no-change`.

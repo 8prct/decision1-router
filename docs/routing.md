@@ -22,7 +22,7 @@ Applied in order to each new turn:
 1. **Override.** If the prompt says `use <alias>` or `switch to <alias>` (for example "use opus"), that tier wins and the classifier is not called.
 2. **No answer.** If the classifier fails or names an unknown tier, the current tier is kept.
 3. **Low confidence** (below `min_confidence`). A downgrade is refused; an upgrade is capped at `uncertain_ceiling`.
-4. **Cache guard.** A downgrade is skipped when the conversation is larger than `downgrade_max_context_tokens`, because switching models rebuilds the prompt cache.
+4. **Cache guard.** A downgrade is skipped when the conversation is larger than `downgrade_max_context_tokens`, because switching models rebuilds the prompt cache. It does not apply to a conversation's first turn, when nothing has been cached yet.
 5. **Otherwise** the classifier's tier is used.
 
 The result is then clamped to the tiers that are available: the nearest stronger tier is preferred, and `long` is never stepped up into unless it was the target.

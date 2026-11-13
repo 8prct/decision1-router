@@ -14,8 +14,8 @@ It is a Go take on the idea behind [jev-router](https://github.com/gargpratyush/
 
 Early. What has and has not been checked:
 
-- **Checked:** the automated test suite, and real classifier calls for both Decision-1 and Jev through OpenRouter (`d1 route`).
-- **Not yet checked:** full sessions inside Claude Code and Codex, and Jev on TypeSafe's own API. Those CLIs' request formats are not public, so the first real sessions may need adjustments; see [Limitations](#limitations).
+- **Checked:** the automated test suite; real classifier calls for both Decision-1 and Jev through OpenRouter; and real single-turn sessions through Claude Code 2.1.322 (`d1 claude -p`) and Codex 0.167 (`d1 codex exec`), where easy prompts were routed down, a hard one stayed on the strong tier with a routed effort level, and every turn completed.
+- **Not yet checked:** long interactive sessions with heavy tool use, the Claude Code status line in an interactive session, and Jev on TypeSafe's own API. The CLIs' request formats are not public, so a CLI update can need adjustments here; see [Limitations](#limitations).
 
 ## Quick start
 
@@ -143,6 +143,7 @@ To change any of it:
 - The text of each new prompt is sent for classification: to OpenRouter and Microsoft (Decision-1), OpenRouter and TypeSafe (Jev with an OpenRouter key), or TypeSafe alone (Jev with a TypeSafe key). Tool output and earlier conversation are not sent.
 - The classifier sees only the prompt, not your codebase, so it judges difficulty from how the request is worded.
 - Claude Code's and Codex's request formats are not public contracts. A CLI update can stop new turns from being recognised, in which case every turn runs on the default tier until the detection is updated. `D1_DUMP` captures what the CLI now sends.
+- Once a conversation is larger than `policy.downgrade_max_context_tokens` (20000 by default), the router only moves up a tier, never down, because switching models rebuilds the prompt cache. A Codex session starts above that size, so with the default Codex can be routed down only on a conversation's first turn; raise the limit if you want more downgrades.
 - Effort routing assumes Claude Code carries effort in `output_config.effort` and Codex in `reasoning.effort`. If that changes, set `effort.enabled = false`.
 - If `d1 claude` is killed outright, `d1-router` can be left saved as the default model in `~/.claude/settings.json`; the next `d1 claude` removes it.
 - TypeSafe's own API reports no cost, so cost is shown only for calls made through OpenRouter.
