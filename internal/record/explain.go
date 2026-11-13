@@ -71,8 +71,11 @@ func classifierLabel(name string) string {
 
 // effortLabel names the routed effort, or says that the CLI's own setting was kept.
 func effortLabel(effort string) string {
-	if effort == "" {
+	switch effort {
+	case "":
 		return "unchanged (CLI setting)"
+	case EffortNone:
+		return "none (tier takes no effort)"
 	}
 	return effort
 }

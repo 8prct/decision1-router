@@ -278,3 +278,62 @@ func TestApplyEffort(t *testing.T) {
 		t.Errorf("an output_config that is not an object must be left alone: applied %q, %s", got, b["output_config"])
 	}
 }
+
+// Claude Code 2.1.322 appends a system-role message (hook context, tool additions) after the
+// user's prompt, so the prompt is no longer the last message.
+func TestNewTurnPromptSkipsTrailingSystemMessages(t *testing.T) {
+	trailing := `{"role":"system","content":[{"type":"text","text":"SessionStart hook additional context"},{"type":"tool_addition"}]}`
+	cases := map[string]struct{ body, want string }{
+		"prompt followed by a system message": {
+			`{"tools":[{}],"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>x</system-reminder>"},{"type":"text","text":"fix the bug"}]},` + trailing + `]}`,
+			"fix the bug"},
+		"prompt followed by two system messages": {
+			`{"tools":[{}],"messages":[{"role":"user","content":"fix the bug"},` + trailing + `,` + trailing + `]}`,
+			"fix the bug"},
+		"tool result followed by a system message is still a continuation": {
+			`{"tools":[{}],"messages":[{"role":"user","content":"fix the bug"},{"role":"assistant","content":"ok"},{"role":"user","content":[{"type":"tool_result","content":"done"}]},` + trailing + `]}`,
+			""},
+		"assistant followed by a system message": {
+			`{"tools":[{}],"messages":[{"role":"user","content":"x"},{"role":"assistant","content":"y"},` + trailing + `]}`,
+			""},
+		"only system messages": {
+			`{"tools":[{}],"messages":[` + trailing + `]}`,
+			""},
+	}
+	for name, c := range cases {
+		if got := NewTurnPrompt(mustParse(t, c.body)); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Claude Code sends its own background requests with the session's model and tools. They
+// are not something the user typed, so they must not be classified or change the pinned tier.
+func TestNewTurnPromptIgnoresClaudeCodesOwnRequests(t *testing.T) {
+	turn := func(text string) Body {
+		raw, _ := json.Marshal(map[string]any{
+			"tools":    []any{map[string]any{}},
+			"messages": []any{map[string]any{"role": "user", "content": text}},
+		})
+		return mustParse(t, string(raw))
+	}
+	for _, text := range []string{
+		"[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]\n\nFIRST: Look at the user's recent messages",
+		"The user stepped away and is coming back. Recap in under 40 words, 1-2 plain sentences, no markdown.",
+		"<system-reminder>x</system-reminder>\n[SUGGESTION MODE: Suggest what the user might naturally type next]",
+		"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>\n<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>\n<local-command-stdout>Set model to D1 Router</local-command-stdout>",
+	} {
+		if got := NewTurnPrompt(turn(text)); got != "" {
+			t.Errorf("classified one of Claude Code's own requests: %q", got)
+		}
+	}
+	// A real prompt that follows a local command's record is still the user's.
+	mixed := "<local-command-caveat>The command below was run directly.</local-command-caveat>\n<command-name>/effort</command-name>\n<local-command-stdout>Set effort level to medium</local-command-stdout>\nnow fix the login bug"
+	if got := NewTurnPrompt(turn(mixed)); got != "now fix the login bug" {
+		t.Errorf("got %q, want the user's own text", got)
+	}
+	// The same words typed by a person inside a longer prompt are not auxiliary.
+	if got := NewTurnPrompt(turn("please explain what [SUGGESTION MODE: x] means in this log")); got == "" {
+		t.Error("a prompt that merely mentions the marker must still be classified")
+	}
+}

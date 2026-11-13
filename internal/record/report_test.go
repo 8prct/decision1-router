@@ -234,3 +234,20 @@ func TestSummaryComparesClassifiers(t *testing.T) {
 		t.Errorf("no caveat when every cost was reported:\n%s", out)
 	}
 }
+
+func TestEffortNoneIsNotShownAsUnchanged(t *testing.T) {
+	isolate(t)
+	d := sample(1)
+	d.Tier, d.Model, d.Effort = "fast", "claude-haiku-5-5", "none"
+	WriteDecision("s1", d)
+	if out := RenderStatusLine([]byte(statusInput), ""); strings.Contains(out, "none") {
+		t.Errorf("the status line should simply omit an effort the tier does not take: %q", out)
+	}
+	out := FormatExplanation(&Status{Decision: d})
+	if !strings.Contains(out, "Selected effort: none (tier takes no effort)") {
+		t.Errorf("explanation should say the tier takes no effort:\n%s", out)
+	}
+	if s := Summarize([]Decision{d}); s.ByEffort["none"] != 1 || s.ByEffort["unchanged"] != 0 {
+		t.Errorf("by effort = %v", s.ByEffort)
+	}
+}

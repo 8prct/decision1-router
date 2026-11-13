@@ -361,8 +361,8 @@ func TestFastTierSendsNoEffort(t *testing.T) {
 	if strings.Contains(string(h.last()), `"effort"`) {
 		t.Errorf("a tier that does not accept effort must not be sent one: %s", h.last())
 	}
-	if st := record.ReadStatus("sess1"); st == nil || st.Effort != "" {
-		t.Errorf("status effort = %q, want none recorded", st.Effort)
+	if st := record.ReadStatus("sess1"); st == nil || st.Effort != "none" {
+		t.Errorf("status effort = %q, want \"none\": the tier takes no effort setting, which is different from leaving the CLI's alone", st.Effort)
 	}
 }
 

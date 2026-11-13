@@ -41,6 +41,10 @@ type Decision struct {
 	Classifier string `json:"classifier,omitempty"`
 }
 
+// EffortNone is recorded as a decision's effort when the routed tier takes no effort setting
+// and the field was removed from the request.
+const EffortNone = "none"
+
 // Status is the latest state of one session.
 type Status struct {
 	Manual bool `json:"manual,omitempty"`

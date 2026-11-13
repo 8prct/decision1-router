@@ -73,33 +73,66 @@ func contentText(content json.RawMessage, sep string) (text string, toolResult b
 	return strings.Join(parts, sep), toolResult, true
 }
 
-var systemReminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+// Text Claude Code adds around what the user typed: reminders it injects, and the record of
+// a local command (such as /model) that ran without being sent to the model. None of it is
+// part of the request, and it measurably blunts a classifier.
+var injectedBlocks = regexp.MustCompile(`(?s)<(system-reminder|local-command-caveat|local-command-stdout|local-command-stderr|command-name|command-message|command-args)>.*?</(system-reminder|local-command-caveat|local-command-stdout|local-command-stderr|command-name|command-message|command-args)>`)
+
+// Openings of requests Claude Code makes on its own behalf with the session's model and
+// tools: next-prompt suggestions and the recap shown when the user returns. Nobody typed
+// them, so they must not be classified or move the tier pinned for the conversation.
+var auxiliaryPrompts = []string{
+	"[SUGGESTION MODE:",
+	"The user stepped away and is coming back.",
+}
+
+func isAuxiliaryPrompt(prompt string) bool {
+	for _, opening := range auxiliaryPrompts {
+		if strings.HasPrefix(prompt, opening) {
+			return true
+		}
+	}
+	return false
+}
 
 // NewTurnPrompt returns the text of a genuinely new user turn, or "".
 //
 // A turn continues for many requests while Claude works through tool calls, and those
 // continuations end in a tool_result rather than typed text. Routing them would re-ask the
 // classifier on every tool call and let the model flip mid-task, so only the opening request
-// of a turn counts. Claude Code also injects <system-reminder> blocks into the user message,
-// which are noise to a classifier, so they are removed.
+// of a turn counts. Claude Code may append system-role messages (hook context, tool
+// additions) after the prompt, so the last message that is not one of those is the one
+// examined. Text Claude Code injects around the prompt is removed, and its own background
+// requests are ignored.
 func NewTurnPrompt(b Body) string {
 	var tools []json.RawMessage
 	if json.Unmarshal(b["tools"], &tools) != nil || len(tools) == 0 {
 		return ""
 	}
 	msgs := messages(b)
-	if len(msgs) == 0 {
-		return ""
-	}
 	var last message
-	if json.Unmarshal(msgs[len(msgs)-1], &last) != nil || last.Role != "user" {
+	found := false
+	for i := len(msgs) - 1; i >= 0 && !found; i-- {
+		var m message
+		if json.Unmarshal(msgs[i], &m) != nil {
+			return ""
+		}
+		if m.Role != "system" {
+			last, found = m, true
+		}
+	}
+	if !found || last.Role != "user" {
 		return ""
 	}
 	text, toolResult, ok := contentText(last.Content, "\n")
 	if !ok || toolResult {
 		return ""
 	}
-	return strings.TrimSpace(systemReminder.ReplaceAllString(text, ""))
+	prompt := strings.TrimSpace(injectedBlocks.ReplaceAllString(text, ""))
+	if isAuxiliaryPrompt(prompt) {
+		return ""
+	}
+	return prompt
 }
 
 // SessionOf returns the session id Claude Code embeds in request metadata, or "".

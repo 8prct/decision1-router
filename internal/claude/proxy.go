@@ -128,6 +128,11 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, r *ht
 	if routed != nil {
 		// Recorded after applying, so the status line and log show the effort actually sent.
 		routed.Effort = state.effort
+		// A tier that takes no effort setting had it removed, which is not the same as
+		// leaving the CLI's setting alone; the record says so.
+		if !cfg.Tiers[state.tier].Effort {
+			routed.Effort = record.EffortNone
+		}
 		convos.set(key, state)
 		record.WriteDecision(routed.Session, routed.Decision)
 		record.Debugf("claude %s %s -> %s effort=%s (%s) %dms ctx~%d", key, routed.CurrentTier, routed.Tier,
