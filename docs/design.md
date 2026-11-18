@@ -104,7 +104,7 @@ log_prompts = true
 
 [tiers.fast]
 claude = "claude-haiku-5-5"
-codex = "gpt-5.6-luna"
+codex = "gpt-6-luna"
 thinking = false
 effort = false
 aliases = ["haiku", "fast", "luna"]
@@ -112,9 +112,9 @@ what = "Trivial, mechanical, or purely factual work."
 signals = ["Rename, reformat, comment, or run one obvious command"]
 not_for = "Design judgement or multi-file reasoning."
 
-[tiers.balanced]   # claude-sonnet-5-5 / gpt-5.6-terra, thinking+effort true, aliases sonnet|balanced|terra
-[tiers.strong]     # claude-opus-5-5   / gpt-5.6-sol,   aliases opus|strong|sol
-[tiers.long]       # claude-fable-5-2  / gpt-6-astra,   aliases fable|long|astra
+[tiers.balanced]   # claude-sonnet-5-5 / gpt-6.2-sol,   thinking+effort true, aliases sonnet|balanced|sol
+[tiers.strong]     # claude-opus-5-5   / gpt-6.2-astra, aliases opus|strong|astra
+[tiers.long]       # claude-fable-5-2  / gpt-6.2-astra, aliases fable|long
 
 [questions]        # instructions for tier, task_complexity, reasoning_required, tool_complexity
 ```

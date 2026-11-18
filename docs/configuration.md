@@ -37,10 +37,10 @@ Default tiers:
 
 | Tier | Claude Code | Codex | thinking / effort | Aliases |
 |---|---|---|---|---|
-| `fast` | `claude-haiku-5-5` | `gpt-5.6-luna` | no / no | haiku, fast, luna |
-| `balanced` | `claude-sonnet-5-5` | `gpt-5.6-terra` | yes / yes | sonnet, balanced, terra |
-| `strong` | `claude-opus-5-5` | `gpt-5.6-sol` | yes / yes | opus, strong, sol |
-| `long` | `claude-fable-5-2` | `gpt-6-astra` | yes / yes | fable, long, astra |
+| `fast` | `claude-haiku-5-5` | `gpt-6-luna` | no / no | haiku, fast, luna |
+| `balanced` | `claude-sonnet-5-5` | `gpt-6.2-sol` | yes / yes | sonnet, balanced, sol |
+| `strong` | `claude-opus-5-5` | `gpt-6.2-astra` | yes / yes | opus, strong, astra |
+| `long` | `claude-fable-5-2` | `gpt-6.2-astra` | yes / yes | fable, long |
 
 ## Environment variables
 

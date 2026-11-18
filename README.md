@@ -14,7 +14,7 @@ It is a Go take on the idea behind [jev-router](https://github.com/gargpratyush/
 
 Early. What has and has not been checked:
 
-- **Checked:** the automated test suite; real classifier calls for both Decision-1 and Jev through OpenRouter; and real single-turn sessions through Claude Code 2.1.322 (`d1 claude -p`) and Codex 0.167 (`d1 codex exec`), where easy prompts were routed down, a hard one stayed on the strong tier with a routed effort level, and every turn completed.
+- **Checked:** the automated test suite; real classifier calls for both Decision-1 and Jev through OpenRouter; and real single-turn sessions through Claude Code 2.1.322 (`d1 claude -p`) and Codex 0.170 (`d1 codex exec`), where easy prompts were routed down, hard ones stayed on the strong tier with a routed effort level, and every turn completed. The GPT-6.2 tiers were checked this way on 18 November 2026.
 - **Not yet checked:** long interactive sessions with heavy tool use, the Claude Code status line in an interactive session, and Jev on TypeSafe's own API. The CLIs' request formats are not public, so a CLI update can need adjustments here; see [Limitations](#limitations).
 
 ## Quick start
@@ -66,7 +66,7 @@ Without a key, `d1` says so in one line and starts the CLI with no routing.
 | You want to | Do this |
 |---|---|
 | See what was chosen in Claude Code | Look at the status line: `claude-opus-5-5 · high (p=0.91)` is the model, the effort and the classifier's confidence. |
-| See what was chosen in Codex | Each routed turn starts with `[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.91).` |
+| See what was chosen in Codex | Each routed turn starts with `[d1] routed this turn to gpt-6.2-astra, effort high (classifier, confidence 0.91).` |
 | Know why | `d1 explain` in another terminal, or `! d1 explain` inside Claude Code. |
 | Force a model for one turn | Say so in the prompt: "use opus", "switch to haiku". |
 | Turn routing off for a while | Pick any concrete model in the picker. Pick **D1 Router** again to resume. |
@@ -120,16 +120,20 @@ Out of the box:
 
 | Tier | Claude Code | Codex | For |
 |---|---|---|---|
-| `fast` | `claude-haiku-5-5` | `gpt-5.6-luna` | Trivial, mechanical or purely factual work |
-| `balanced` | `claude-sonnet-5-5` | `gpt-5.6-terra` | Ordinary engineering with a clear, bounded shape |
-| `strong` | `claude-opus-5-5` | `gpt-5.6-sol` | Hard reasoning, ambiguity or high blast radius |
-| `long` | `claude-fable-5-2` | `gpt-6-astra` | Very large or long-running work (off by default) |
+| `fast` | `claude-haiku-5-5` | `gpt-6-luna` | Trivial, mechanical or purely factual work |
+| `balanced` | `claude-sonnet-5-5` | `gpt-6.2-sol` | Ordinary engineering with a clear, bounded shape |
+| `strong` | `claude-opus-5-5` | `gpt-6.2-astra` | Hard reasoning, ambiguity or high blast radius |
+| `long` | `claude-fable-5-2` | `gpt-6.2-astra` | Very large or long-running work (off by default) |
+
+For Codex this follows OpenAI's GPT-6.2 lineup: Sol is the everyday coding model and Astra the most capable, so `long` uses Astra too. To force a tier in a prompt, name it or its model family: "use haiku", "use sol", "use astra", "switch to opus".
 
 To change any of it:
 
 1. `d1 config init` writes `~/.config/d1-router/config.toml` with every default and a comment on each.
 2. Edit the models, thresholds or tier descriptions, then try prompts with `d1 route "…"`. It writes nothing, so you can repeat it freely.
 3. After real use, `d1 stats` shows whether the changes did what you wanted.
+
+When a new model comes out, point a tier at it in the config: models are plain strings, so no rebuild is needed. Codex's own model picker (`/model`) lists every model your account can use.
 
 ## Documentation
 
