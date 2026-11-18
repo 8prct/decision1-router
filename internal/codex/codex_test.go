@@ -90,7 +90,12 @@ func TestContextTokens(t *testing.T) {
 func TestTierOfModel(t *testing.T) {
 	cfg := config.Default()
 	cases := map[string]string{
-		"gpt-5.6-luna": "fast", "gpt-5.6-terra": "balanced", "gpt-5.6-sol": "strong", "gpt-6-astra": "long",
+		// The configured defaults.
+		"gpt-6-luna": "fast", "gpt-6.2-sol": "balanced", "gpt-6.2-astra": "strong",
+		// Models the config does not list are guessed from their name: Sol is the everyday
+		// model and Astra the most capable one.
+		"gpt-6.1-sol": "balanced", "gpt-6-astra": "strong", "gpt-6.1-terra": "balanced",
+		"gpt-5.6-luna": "fast", "gpt-5.6-sol": "balanced",
 		"gpt-7-mini": "fast", "gpt-7-pro": "strong", "gpt-7": "balanced", "d1-router": "", "": "",
 	}
 	for model, want := range cases {
@@ -105,11 +110,11 @@ func TestTierOfModel(t *testing.T) {
 }
 
 const catalogJSON = `{"models":[
- {"slug":"gpt-5.6-sol","display_name":"Sol","visibility":"list","priority":1,
+ {"slug":"gpt-6.2-astra","display_name":"Astra","visibility":"list","priority":1,
   "supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}],"default_reasoning_level":"medium","big":12345678901234567890},
- {"slug":"gpt-5.6-terra","display_name":"Terra","visibility":"list","priority":2,"upgrade":{"model":"gpt-5.6-sol"},
+ {"slug":"gpt-6.2-sol","display_name":"Sol","visibility":"list","priority":2,"upgrade":{"model":"gpt-6.2-astra"},
   "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}],"default_reasoning_level":"medium"},
- {"slug":"gpt-5.6-luna","display_name":"Luna","visibility":"hide",
+ {"slug":"gpt-6-luna","display_name":"Luna","visibility":"hide",
   "supported_reasoning_levels":[{"effort":"low"}],"default_reasoning_level":"low"}
 ],"etag":"abc"}`
 
@@ -151,7 +156,7 @@ func TestCatalogRewriteAddsSentinel(t *testing.T) {
 	if !strings.Contains(string(first.Levels), `"low"`) || strings.Contains(string(first.Levels), `"xhigh"`) {
 		t.Errorf("sentinel should be cloned from the balanced model's entry: %s", first.Levels)
 	}
-	if models[1].Slug != "gpt-5.6-sol" || !strings.Contains(string(out), "12345678901234567890") {
+	if models[1].Slug != "gpt-6.2-astra" || !strings.Contains(string(out), "12345678901234567890") {
 		t.Errorf("existing entries must be preserved exactly: %s", out)
 	}
 }
@@ -183,13 +188,13 @@ func TestClampEffort(t *testing.T) {
 	c.Rewrite(config.Default(), []byte(catalogJSON))
 
 	b := parse(t, `{"reasoning":{"effort":"xhigh","summary":"auto"}}`)
-	c.ClampEffort(b, "gpt-5.6-terra")
+	c.ClampEffort(b, "gpt-6.2-sol")
 	if got := string(b["reasoning"]); !strings.Contains(got, `"effort":"medium"`) || !strings.Contains(got, `"summary":"auto"`) {
 		t.Errorf("unsupported effort should fall back to the model default: %s", got)
 	}
 
 	b = parse(t, `{"reasoning": {"effort": "high"}}`)
-	c.ClampEffort(b, "gpt-5.6-sol")
+	c.ClampEffort(b, "gpt-6.2-astra")
 	if got := string(b["reasoning"]); got != `{"effort": "high"}` {
 		t.Errorf("a supported effort must be left untouched: %s", got)
 	}
@@ -228,8 +233,8 @@ func TestUpstreamFor(t *testing.T) {
 func confidence(v float64) *float64 { return &v }
 
 func TestDecisionEvents(t *testing.T) {
-	events := string(DecisionEvents(record.Decision{Model: "gpt-5.6-luna", Reason: "classifier", Confidence: confidence(0.874)}))
-	if !strings.Contains(events, "[d1] routed this turn to gpt-5.6-luna (classifier, confidence 0.87).") {
+	events := string(DecisionEvents(record.Decision{Model: "gpt-6-luna", Reason: "classifier", Confidence: confidence(0.874)}))
+	if !strings.Contains(events, "[d1] routed this turn to gpt-6-luna (classifier, confidence 0.87).") {
 		t.Errorf("events = %s", events)
 	}
 	blocks := strings.Split(strings.TrimSuffix(events, "\n\n"), "\n\n")
@@ -275,12 +280,12 @@ func TestDecisionEvents(t *testing.T) {
 		}
 	}
 
-	noConfidence := string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Reason: "override"}))
-	if !strings.Contains(noConfidence, "[d1] routed this turn to gpt-5.6-sol (override).") {
+	noConfidence := string(DecisionEvents(record.Decision{Model: "gpt-6.2-astra", Reason: "override"}))
+	if !strings.Contains(noConfidence, "[d1] routed this turn to gpt-6.2-astra (override).") {
 		t.Errorf("events = %s", noConfidence)
 	}
-	unavailable := string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Reason: "classifier-unavailable/no-change"}))
-	if !strings.Contains(unavailable, "[d1] classifier unavailable; using gpt-5.6-sol.") {
+	unavailable := string(DecisionEvents(record.Decision{Model: "gpt-6.2-astra", Reason: "classifier-unavailable/no-change"}))
+	if !strings.Contains(unavailable, "[d1] classifier unavailable; using gpt-6.2-astra.") {
 		t.Errorf("events = %s", unavailable)
 	}
 }
@@ -334,21 +339,21 @@ func TestApplyEffort(t *testing.T) {
 		name, body, model, level string
 		want, wantReasoning      string
 	}{
-		{"supported level replaces the CLI's", `{"reasoning":{"effort":"medium","summary":"auto"}}`, "gpt-5.6-sol", "high",
+		{"supported level replaces the CLI's", `{"reasoning":{"effort":"medium","summary":"auto"}}`, "gpt-6.2-astra", "high",
 			"high", `{"effort":"high","summary":"auto"}`},
-		{"supported level is added when the CLI sent none", `{}`, "gpt-5.6-sol", "high",
+		{"supported level is added when the CLI sent none", `{}`, "gpt-6.2-astra", "high",
 			"high", `{"effort":"high"}`},
-		{"unsupported level falls to the model default", `{"reasoning":{"effort":"low"}}`, "gpt-5.6-luna", "high",
+		{"unsupported level falls to the model default", `{"reasoning":{"effort":"low"}}`, "gpt-6-luna", "high",
 			"low", `{"effort":"low"}`},
-		{"unsupported level is not invented for a request without reasoning", `{}`, "gpt-5.6-luna", "high",
+		{"unsupported level is not invented for a request without reasoning", `{}`, "gpt-6-luna", "high",
 			"", ``},
 		{"unknown model with reasoning", `{"reasoning":{"effort":"low"}}`, "mystery", "high",
 			"high", `{"effort":"high"}`},
 		{"unknown model without reasoning is left alone", `{}`, "mystery", "high",
 			"", ``},
-		{"no routed level clamps as before and reports none", `{"reasoning":{"effort":"xhigh"}}`, "gpt-5.6-terra", "",
+		{"no routed level clamps as before and reports none", `{"reasoning":{"effort":"xhigh"}}`, "gpt-6.2-sol", "",
 			"", `{"effort":"medium"}`},
-		{"no routed level leaves a supported effort alone", `{"reasoning": {"effort": "high"}}`, "gpt-5.6-sol", "",
+		{"no routed level leaves a supported effort alone", `{"reasoning": {"effort": "high"}}`, "gpt-6.2-astra", "",
 			"", `{"effort": "high"}`},
 	}
 	for _, tc := range cases {
@@ -363,12 +368,12 @@ func TestApplyEffort(t *testing.T) {
 }
 
 func TestDecisionEventsNameTheEffort(t *testing.T) {
-	events := string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Effort: "high", Reason: "classifier", Confidence: confidence(0.9)}))
-	if !strings.Contains(events, "[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.90).") {
+	events := string(DecisionEvents(record.Decision{Model: "gpt-6.2-astra", Effort: "high", Reason: "classifier", Confidence: confidence(0.9)}))
+	if !strings.Contains(events, "[d1] routed this turn to gpt-6.2-astra, effort high (classifier, confidence 0.90).") {
 		t.Errorf("events = %s", events)
 	}
-	events = string(DecisionEvents(record.Decision{Model: "gpt-5.6-sol", Effort: "low", Reason: "override"}))
-	if !strings.Contains(events, "[d1] routed this turn to gpt-5.6-sol, effort low (override).") {
+	events = string(DecisionEvents(record.Decision{Model: "gpt-6.2-astra", Effort: "low", Reason: "override"}))
+	if !strings.Contains(events, "[d1] routed this turn to gpt-6.2-astra, effort low (override).") {
 		t.Errorf("events = %s", events)
 	}
 }

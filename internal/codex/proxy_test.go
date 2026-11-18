@@ -148,20 +148,20 @@ func TestFreshTurnIsRoutedAndAnnounced(t *testing.T) {
 		t.Fatalf("status = %d", status)
 	}
 	last := h.last()
-	if h.lastModel(t) != "gpt-5.6-luna" || last.host != "chatgpt" || last.path != "/codex/responses" {
+	if h.lastModel(t) != "gpt-6-luna" || last.host != "chatgpt" || last.path != "/codex/responses" {
 		t.Errorf("upstream saw %+v", last)
 	}
 	if last.encoding != "" {
 		t.Errorf("a routed request must ask for an uncompressed stream, got Accept-Encoding %q", last.encoding)
 	}
 	created := strings.Index(body, "response.created")
-	announce := strings.Index(body, "[d1] routed this turn to gpt-5.6-luna, effort low (classifier, confidence 0.90).")
+	announce := strings.Index(body, "[d1] routed this turn to gpt-6-luna, effort low (classifier, confidence 0.90).")
 	completed := strings.Index(body, "response.completed")
 	if created < 0 || announce < created || completed < announce {
 		t.Errorf("announcement should sit between the first and second events:\n%s", body)
 	}
 	st := record.ReadStatus("codex-test")
-	if st == nil || st.Tier != "fast" || st.Model != "gpt-5.6-luna" || st.CLI != "codex" || st.Prompt != "rename foo" {
+	if st == nil || st.Tier != "fast" || st.Model != "gpt-6-luna" || st.CLI != "codex" || st.Prompt != "rename foo" {
 		t.Errorf("status = %+v", st)
 	}
 }
@@ -182,7 +182,7 @@ func TestFollowUpReusesModelWithoutClassifying(t *testing.T) {
 	h.asker.tier = "strong"
 	h.asker.mu.Unlock()
 	_, body := h.do(t, "POST", "/responses", followUp("d1-router", "k1"))
-	if h.lastModel(t) != "gpt-5.6-luna" {
+	if h.lastModel(t) != "gpt-6-luna" {
 		t.Errorf("follow-up model = %q", h.lastModel(t))
 	}
 	if h.asker.calls != 1 {
@@ -192,14 +192,14 @@ func TestFollowUpReusesModelWithoutClassifying(t *testing.T) {
 		t.Error("a follow-up must not announce a routing decision again")
 	}
 	h.do(t, "POST", "/responses", followUp("d1-router", "other-conversation"))
-	if h.lastModel(t) != "gpt-5.6-sol" {
+	if h.lastModel(t) != "gpt-6.2-astra" {
 		t.Errorf("an unseen conversation should use the default tier, got %q", h.lastModel(t))
 	}
 }
 
 func TestNonSentinelPassesThrough(t *testing.T) {
 	h := newHarness(t)
-	raw := turn("gpt-5.6-sol", "k1", "do it")
+	raw := turn("gpt-6.2-astra", "k1", "do it")
 	_, body := h.do(t, "POST", "/responses", raw)
 	last := h.last()
 	if last.body != raw || last.host != "api" || last.path != "/v1/responses" {
@@ -254,7 +254,7 @@ func TestUnparseableBodyPassesThrough(t *testing.T) {
 func TestSentinelWithUnknownShapeUsesDefaultTier(t *testing.T) {
 	h := newHarness(t)
 	h.do(t, "POST", "/responses", `{"model":"d1-router","input":"just a string"}`)
-	if h.lastModel(t) != "gpt-5.6-sol" || h.asker.calls != 0 {
+	if h.lastModel(t) != "gpt-6.2-astra" || h.asker.calls != 0 {
 		t.Errorf("model = %q, classifier calls = %d", h.lastModel(t), h.asker.calls)
 	}
 }
@@ -274,7 +274,7 @@ func TestArgs(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	for _, user := range [][]string{{"--model", "gpt-5.6-sol"}, {"-m", "gpt-5.6-sol"}, {"--model=gpt-5.6-sol", "x"}} {
+	for _, user := range [][]string{{"--model", "gpt-6.2-astra"}, {"-m", "gpt-6.2-astra"}, {"--model=gpt-6.2-astra", "x"}} {
 		got := Args(base, user)
 		if !slices.Equal(got, slices.Concat(overrides, user)) {
 			t.Errorf("a model the user passed must win: %q", got)
@@ -303,7 +303,7 @@ func TestRoutedEffortReplacesTheCLISetting(t *testing.T) {
 	if got := lastEffort(t, h); got != "high" {
 		t.Errorf("upstream effort = %q, want the routed level (the CLI asked for xhigh)", got)
 	}
-	if !strings.Contains(body, "[d1] routed this turn to gpt-5.6-sol, effort high (classifier, confidence 0.90).") {
+	if !strings.Contains(body, "[d1] routed this turn to gpt-6.2-astra, effort high (classifier, confidence 0.90).") {
 		t.Errorf("announcement should name the effort:\n%s", body)
 	}
 	if st := record.ReadStatus("codex-test"); st == nil || st.Effort != "high" {
@@ -361,17 +361,17 @@ func TestFirstTurnOfALargeSessionCanStillDowngrade(t *testing.T) {
 	big := strings.Repeat("x", 120000) // about 30000 tokens, over the 20000 guard
 	first := fmt.Sprintf(`{"model":"d1-router","prompt_cache_key":"big","input":[%s,{"role":"developer","content":%q},{"role":"user","content":"rename foo"}]}`, tools, big)
 	h.do(t, "POST", "/responses", first)
-	if got := h.lastModel(t); got != "gpt-5.6-luna" {
+	if got := h.lastModel(t); got != "gpt-6-luna" {
 		t.Errorf("first turn model = %q, want the fast tier", got)
 	}
 	h.asker.script("strong", 0.9, false)
 	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "now a hard one", 1))
-	if got := h.lastModel(t); got != "gpt-5.6-sol" {
+	if got := h.lastModel(t); got != "gpt-6.2-astra" {
 		t.Errorf("second turn model = %q, want an upgrade", got)
 	}
 	h.asker.script("fast", 0.0, false)
 	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "easy again", 1))
-	if got := h.lastModel(t); got != "gpt-5.6-sol" {
+	if got := h.lastModel(t); got != "gpt-6.2-astra" {
 		t.Errorf("third turn model = %q; once the conversation is cached on a model, the guard applies", got)
 	}
 }

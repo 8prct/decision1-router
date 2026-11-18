@@ -118,9 +118,12 @@ func ConversationKey(b rawjson.Object) string {
 // ContextTokens is a rough size of the conversation so far.
 func ContextTokens(b rawjson.Object) int { return len(b["input"]) / 4 }
 
+// Name hints for Codex models the config does not list. In OpenAI's current lineup Sol is
+// the everyday coding model and Astra the most capable one, so Sol falls through to
+// balanced.
 var (
-	longName   = regexp.MustCompile(`(?i)astra|fable|long`)
-	strongName = regexp.MustCompile(`(?i)sol|opus|strong|max|pro`)
+	longName   = regexp.MustCompile(`(?i)fable|long`)
+	strongName = regexp.MustCompile(`(?i)astra|opus|strong|max|pro`)
 	fastName   = regexp.MustCompile(`(?i)luna|haiku|fast|mini|nano`)
 	gptName    = regexp.MustCompile(`(?i)^gpt-`)
 )

@@ -46,8 +46,12 @@ func TestDefaultMatchesEmbeddedTOML(t *testing.T) {
 	if c.Tiers["fast"].Claude != "claude-haiku-5-5" {
 		t.Errorf("fast claude = %q", c.Tiers["fast"].Claude)
 	}
-	if c.Tiers["strong"].Codex != "gpt-5.6-sol" {
-		t.Errorf("strong codex = %q", c.Tiers["strong"].Codex)
+	for tier, want := range map[string]string{
+		"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "strong": "gpt-6.2-astra", "long": "gpt-6.2-astra",
+	} {
+		if got := c.Tiers[tier].Codex; got != want {
+			t.Errorf("%s codex = %q, want %q", tier, got, want)
+		}
 	}
 	if c.Tiers["fast"].Thinking || c.Tiers["fast"].Effort {
 		t.Error("fast tier should not declare thinking or effort")
@@ -96,7 +100,7 @@ func TestLoadPartialFileKeepsDefaults(t *testing.T) {
 	if c.Tiers["fast"].Claude != "my-haiku" {
 		t.Errorf("fast claude = %q", c.Tiers["fast"].Claude)
 	}
-	if c.Tiers["fast"].Codex != "gpt-5.6-luna" {
+	if c.Tiers["fast"].Codex != "gpt-6-luna" {
 		t.Errorf("partial tier lost its other fields: %+v", c.Tiers["fast"])
 	}
 }
@@ -141,7 +145,7 @@ func TestRankAndModelFor(t *testing.T) {
 		t.Error("rank order wrong")
 	}
 	c := Default()
-	if c.ModelFor("claude", "balanced") != "claude-sonnet-5-5" || c.ModelFor("codex", "balanced") != "gpt-5.6-terra" {
+	if c.ModelFor("claude", "balanced") != "claude-sonnet-5-5" || c.ModelFor("codex", "balanced") != "gpt-6.2-sol" {
 		t.Error("ModelFor wrong")
 	}
 	if c.ModelFor("claude", "nope") != "" {

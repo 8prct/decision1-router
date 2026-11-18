@@ -43,7 +43,7 @@ log_prompts = true
 
 [tiers.fast]
 claude = "claude-haiku-5-5"
-codex = "gpt-5.6-luna"
+codex = "gpt-6-luna"
 thinking = false
 effort = false
 aliases = ["haiku", "fast", "luna"]
@@ -53,30 +53,30 @@ not_for = "Design judgement or multi-file reasoning."
 
 [tiers.balanced]
 claude = "claude-sonnet-5-5"
-codex = "gpt-5.6-terra"
+codex = "gpt-6.2-sol"
 thinking = true
 effort = true
-aliases = ["sonnet", "balanced", "terra"]
+aliases = ["sonnet", "balanced", "sol"]
 what = "Ordinary day-to-day engineering with a clear, bounded shape."
 signals = ["Implement a specified function, test existing behaviour, or fix an understood local bug"]
 not_for = "Open-ended architecture, subtle concurrency, or unknown-cause debugging."
 
 [tiers.strong]
 claude = "claude-opus-5-5"
-codex = "gpt-5.6-sol"
+codex = "gpt-6.2-astra"
 thinking = true
 effort = true
-aliases = ["opus", "strong", "sol"]
+aliases = ["opus", "strong", "astra"]
 what = "Hard reasoning, ambiguity, or high blast radius."
 signals = ["Unknown-cause debugging, cross-module design, security, auth, concurrency, or migrations"]
 not_for = "Routine work with a clear implementation."
 
 [tiers.long]
 claude = "claude-fable-5-2"
-codex = "gpt-6-astra"
+codex = "gpt-6.2-astra"
 thinking = true
 effort = true
-aliases = ["fable", "long", "astra"]
+aliases = ["fable", "long"]
 what = "Very large or long-running work beyond a normal focused session."
 signals = ["Whole-repo migration, unusually large context, or multi-hour autonomous execution"]
 not_for = "Anything a strong model can finish in one focused session."

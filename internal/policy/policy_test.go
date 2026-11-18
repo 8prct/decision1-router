@@ -14,16 +14,18 @@ func answer(tier string, confidence float64) *decision.Answer {
 func TestDetectOverride(t *testing.T) {
 	cfg := config.Default()
 	cases := map[string]string{
-		"use opus for this":                 "strong",
-		"please Switch To haiku":            "fast",
-		"use the balanced model":            "",
-		"switch to terra and fix the build": "balanced",
-		"use fable":                         "long",
-		"work on long files":                "",
-		"refactor with fast paths":          "",
-		"use fastify for the server":        "",
-		"reuse opus":                        "",
-		"":                                  "",
+		"use opus for this":               "strong",
+		"please Switch To haiku":          "fast",
+		"use the balanced model":          "",
+		"switch to sol and fix the build": "balanced",
+		"use astra for the migration":     "strong",
+		"use terra":                       "",
+		"use fable":                       "long",
+		"work on long files":              "",
+		"refactor with fast paths":        "",
+		"use fastify for the server":      "",
+		"reuse opus":                      "",
+		"":                                "",
 	}
 	for prompt, want := range cases {
 		if got := DetectOverride(cfg, prompt); got != want {

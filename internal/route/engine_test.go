@@ -60,7 +60,7 @@ func TestRouteHappyPath(t *testing.T) {
 
 func TestRouteUsesCodexModels(t *testing.T) {
 	eng := &Engine{Cfg: config.Default(), Asker: &fakeAsker{answer: &decision.Answer{Tier: "balanced"}}}
-	if out := eng.Route(context.Background(), "codex", "", "x", "strong", 0); out.Model != "gpt-5.6-terra" {
+	if out := eng.Route(context.Background(), "codex", "", "x", "strong", 0); out.Model != "gpt-6.2-sol" {
 		t.Errorf("model = %q", out.Model)
 	}
 }
@@ -189,7 +189,7 @@ func TestRouteFirstTurnCanDowngradeALargeContext(t *testing.T) {
 		t.Errorf("later turn: tier = %q, want the cache guard to hold", out.Tier)
 	}
 	out := eng.RouteFirstTurn(context.Background(), "codex", "s", "x", "strong", 30000)
-	if out.Tier != "fast" || out.Model != "gpt-5.6-luna" || out.ContextTokens != 30000 {
+	if out.Tier != "fast" || out.Model != "gpt-6-luna" || out.ContextTokens != 30000 {
 		t.Errorf("first turn: %+v", out.Decision)
 	}
 }
