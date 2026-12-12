@@ -101,6 +101,14 @@ func (e EffortRouting) validate() error {
 	return nil
 }
 
+// Models controls how tier models are chosen.
+type Models struct {
+	// FollowLatest moves each tier to the newest model of its family that the CLI's
+	// account lists: a tier set to gpt-6.2-astra runs on gpt-6.3-astra once that appears.
+	// It never moves to an older model. When off, tier models are used exactly as written.
+	FollowLatest bool `toml:"follow_latest"`
+}
+
 type Log struct {
 	LogPrompts bool `toml:"log_prompts"`
 }
@@ -126,6 +134,7 @@ type Config struct {
 	Policy     Policy          `toml:"policy"`
 	Effort     EffortRouting   `toml:"effort"`
 	Log        Log             `toml:"log"`
+	Models     Models          `toml:"models"`
 	TierTable  tierTable       `toml:"tiers"`
 	Questions  Questions       `toml:"questions"`
 	Tiers      map[string]Tier `toml:"-"`

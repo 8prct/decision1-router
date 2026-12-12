@@ -11,6 +11,7 @@ import (
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/models"
 	"github.com/8prct/decision1-router/internal/policy"
 	"github.com/8prct/decision1-router/internal/record"
 )
@@ -26,6 +27,9 @@ type Engine struct {
 	// Target is the classifier the Asker talks to; it names the classifier on each decision
 	// and the provider and key variable in the rejected-key warning.
 	Target config.Target
+	// Models lists the models each CLI's account offers. With models.follow_latest on, a
+	// tier runs on the newest listed model of its family; nil means no list is known.
+	Models *models.Catalog
 
 	warnKey sync.Once
 }
@@ -95,7 +99,7 @@ func (e *Engine) route(ctx context.Context, cli, session, prompt, current string
 		Available: available, ContextTokens: contextTokens, FirstTurn: firstTurn,
 	})
 	out.Tier, out.Reason = result.Tier, result.Reason
-	out.Model = e.Cfg.ModelFor(cli, result.Tier)
+	out.Model = e.ModelFor(cli, result.Tier)
 	// The proxies overwrite this with the level actually sent; here it is the level that
 	// would be sent, so a Claude tier that does not accept effort reports none.
 	out.Effort = policy.Effort(e.Cfg, out.Answer)
@@ -103,4 +107,35 @@ func (e *Engine) route(ctx context.Context, cli, session, prompt, current string
 		out.Effort = ""
 	}
 	return out
+}
+
+// ModelFor is the model a tier runs on for "claude" or "codex": the configured model, or,
+// with models.follow_latest on, the newest listed model of the same family.
+func (e *Engine) ModelFor(cli, tier string) string {
+	configured := e.Cfg.ModelFor(cli, tier)
+	if !e.Cfg.Models.FollowLatest {
+		return configured
+	}
+	return e.Models.Newest(cli, configured)
+}
+
+// SetModels records the models a CLI's account offers, saves them for the next launch,
+// and returns one line per tier whose model the list moves to a newer one.
+func (e *Engine) SetModels(cli string, ids []string) []string {
+	if e.Models == nil || len(ids) == 0 {
+		return nil
+	}
+	e.Models.Set(cli, ids)
+	e.Models.Save(record.ModelsPath())
+	if !e.Cfg.Models.FollowLatest {
+		return nil
+	}
+	var moved []string
+	for _, tier := range config.TierNames {
+		configured := e.Cfg.ModelFor(cli, tier)
+		if newest := e.Models.Newest(cli, configured); newest != configured {
+			moved = append(moved, fmt.Sprintf("%s %s: %s -> %s (newest listed)", cli, tier, configured, newest))
+		}
+	}
+	return moved
 }

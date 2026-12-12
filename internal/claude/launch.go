@@ -231,7 +231,7 @@ func Run(cfg *config.Config, choice string, args []string) int {
 	}
 	classifier := decision.New(cfg, target)
 	classifier.Warm()
-	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr, Target: target}
+	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr, Target: target, Models: launch.Models(record.ModelsPath())}
 	port, closeProxy, err := StartProxy(cfg, engine, upstream)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[d1] could not start the routing proxy (%v) - starting Claude Code without routing\n", err)

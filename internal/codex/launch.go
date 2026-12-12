@@ -58,7 +58,7 @@ func Run(cfg *config.Config, choice string, args []string) int {
 	statusID := fmt.Sprintf("codex-%d", os.Getpid())
 	classifier := decision.New(cfg, target)
 	classifier.Warm()
-	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr, Target: target}
+	engine := &route.Engine{Cfg: cfg, Asker: classifier, Stderr: os.Stderr, Target: target, Models: launch.Models(record.ModelsPath())}
 	port, closeProxy, err := StartProxy(cfg, engine, statusID, ChatGPTUpstream, APIUpstream)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[d1] could not start the routing proxy (%v) - starting Codex without routing\n", err)

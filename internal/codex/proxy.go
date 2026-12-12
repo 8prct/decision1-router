@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/models"
 	"github.com/8prct/decision1-router/internal/proxy"
 	"github.com/8prct/decision1-router/internal/rawjson"
 	"github.com/8prct/decision1-router/internal/record"
@@ -83,6 +84,9 @@ func StartProxy(cfg *config.Config, eng *route.Engine, statusID, chatgptURL, api
 				raw, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogBytes))
 				resp.Body.Close()
 				if err == nil {
+					for _, line := range eng.SetModels("codex", models.CodexListedIDs(raw)) {
+						record.Debugf("%s", line)
+					}
 					raw = catalog.Rewrite(cfg, raw)
 				}
 				resp.Body = io.NopCloser(bytes.NewReader(raw))
@@ -120,7 +124,7 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, catal
 	key := ConversationKey(b)
 	state, known := convos.get(key)
 	if !known {
-		state = pinned{tier: cfg.Policy.DefaultTier, model: cfg.ModelFor("codex", cfg.Policy.DefaultTier)}
+		state = pinned{tier: cfg.Policy.DefaultTier, model: eng.ModelFor("codex", cfg.Policy.DefaultTier)}
 	}
 	var routed *route.Outcome
 	if prompt != "" {

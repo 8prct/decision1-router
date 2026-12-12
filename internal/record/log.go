@@ -88,6 +88,9 @@ func ReadLog(since time.Time) ([]Decision, error) {
 // DebugEnabled reports whether D1_DEBUG is set.
 func DebugEnabled() bool { return os.Getenv("D1_DEBUG") != "" }
 
+// ModelsPath is where the model lists each CLI's account offers are kept between runs.
+func ModelsPath() string { return filepath.Join(filepath.Dir(LogPath), "models.json") }
+
 // DebugPath is where debug lines go. It sits beside the decision log and is owner-only.
 func DebugPath() string { return filepath.Join(filepath.Dir(LogPath), "debug.log") }
 

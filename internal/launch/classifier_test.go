@@ -2,10 +2,13 @@ package launch
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/models"
 )
 
 func noKeys(t *testing.T) {
@@ -62,5 +65,33 @@ func TestClassifierResolvesFromKeysAndChoice(t *testing.T) {
 	}
 	if strings.Contains(stderr.String(), "secret") {
 		t.Errorf("a key value leaked: %q", stderr.String())
+	}
+}
+
+func TestModelsStartsFromTheSavedAndCodexCachedLists(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
+	os.WriteFile(filepath.Join(home, ".codex", "models_cache.json"),
+		[]byte(`{"models":[{"slug":"gpt-6.4-astra","visibility":"list","supported_in_api":true}]}`), 0o600)
+	saved := filepath.Join(t.TempDir(), "models.json")
+	prior := &models.Catalog{}
+	prior.Set("claude", []string{"claude-opus-5-6"})
+	prior.Set("codex", []string{"gpt-6.3-astra"})
+	if err := prior.Save(saved); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Models(saved)
+	if m := got.Newest("claude", "claude-opus-5-5"); m != "claude-opus-5-6" {
+		t.Errorf("claude = %q, want the list saved by the last session", m)
+	}
+	if m := got.Newest("codex", "gpt-6.2-astra"); m != "gpt-6.4-astra" {
+		t.Errorf("codex = %q; Codex's own cached list is newer than the saved one and should win", m)
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	if m := Models(filepath.Join(t.TempDir(), "none.json")).Newest("codex", "gpt-6.2-astra"); m != "gpt-6.2-astra" {
+		t.Errorf("with nothing saved or cached: %q", m)
 	}
 }

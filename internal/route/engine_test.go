@@ -10,6 +10,7 @@ import (
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/models"
 )
 
 type fakeAsker struct {
@@ -191,5 +192,36 @@ func TestRouteFirstTurnCanDowngradeALargeContext(t *testing.T) {
 	out := eng.RouteFirstTurn(context.Background(), "codex", "s", "x", "strong", 30000)
 	if out.Tier != "fast" || out.Model != "gpt-6-luna" || out.ContextTokens != 30000 {
 		t.Errorf("first turn: %+v", out.Decision)
+	}
+}
+
+func TestRouteFollowsTheNewestModelInTheFamily(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tiers["strong"] = config.Tier{Name: "strong", Claude: "claude-opus-5-5", Codex: "gpt-6.2-astra", Thinking: true, Effort: true}
+	catalog := &models.Catalog{}
+	catalog.Set("codex", []string{"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"})
+	catalog.Set("claude", []string{"claude-opus-5-6", "claude-opus-5-5"})
+	asker := &fakeAsker{answer: &decision.Answer{Tier: "strong", Confidence: 0.9, HasConfidence: true}}
+	eng := &Engine{Cfg: cfg, Asker: asker, Models: catalog}
+
+	if out := eng.Route(context.Background(), "codex", "s", "x", "strong", 0); out.Model != "gpt-6.3-astra" {
+		t.Errorf("codex model = %q, want the newest listed Astra", out.Model)
+	}
+	if out := eng.Route(context.Background(), "claude", "s", "x", "strong", 0); out.Model != "claude-opus-5-6" {
+		t.Errorf("claude model = %q, want the newest listed Opus", out.Model)
+	}
+	if got := eng.ModelFor("codex", "strong"); got != "gpt-6.3-astra" {
+		t.Errorf("ModelFor = %q", got)
+	}
+
+	cfg.Models.FollowLatest = false
+	if out := eng.Route(context.Background(), "codex", "s", "x", "strong", 0); out.Model != "gpt-6.2-astra" {
+		t.Errorf("with follow_latest off the configured model is pinned, got %q", out.Model)
+	}
+
+	cfg.Models.FollowLatest = true
+	noList := &Engine{Cfg: cfg, Asker: asker}
+	if out := noList.Route(context.Background(), "codex", "s", "x", "strong", 0); out.Model != "gpt-6.2-astra" {
+		t.Errorf("with no model list the configured model is used, got %q", out.Model)
 	}
 }

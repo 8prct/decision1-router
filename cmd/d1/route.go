@@ -10,6 +10,8 @@ import (
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/launch"
+	"github.com/8prct/decision1-router/internal/record"
 	"github.com/8prct/decision1-router/internal/route"
 )
 
@@ -59,7 +61,8 @@ func runRoute(choice string, args []string) int {
 		return 1
 	}
 
-	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, target), Stderr: os.Stderr, Target: target}
+	eng := &route.Engine{Cfg: cfg, Asker: decision.New(cfg, target), Stderr: os.Stderr, Target: target,
+		Models: launch.Models(record.ModelsPath())}
 	out := eng.Route(context.Background(), *cli, "", prompt, *current, *contextTokens)
 
 	if *asJSON {

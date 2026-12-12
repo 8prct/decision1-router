@@ -47,7 +47,7 @@ func TestDefaultMatchesEmbeddedTOML(t *testing.T) {
 		t.Errorf("fast claude = %q", c.Tiers["fast"].Claude)
 	}
 	for tier, want := range map[string]string{
-		"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "strong": "gpt-6.2-astra", "long": "gpt-6.2-astra",
+		"fast": "gpt-6-luna", "balanced": "gpt-6.2-sol", "strong": "gpt-6.3-astra", "long": "gpt-6.3-astra",
 	} {
 		if got := c.Tiers[tier].Codex; got != want {
 			t.Errorf("%s codex = %q, want %q", tier, got, want)
@@ -221,5 +221,16 @@ func TestEffortRejectsInvalidShapes(t *testing.T) {
 	writeConfig(t, "[effort]\nenabled = false\nthresholds = [0.9, 0.1]\n")
 	if _, err := Load(); err != nil {
 		t.Errorf("disabled effort section should not be validated: %v", err)
+	}
+}
+
+func TestFollowLatestDefaultsOnAndCanBeTurnedOff(t *testing.T) {
+	if !Default().Models.FollowLatest {
+		t.Error("models.follow_latest should default to true")
+	}
+	writeConfig(t, "[models]\nfollow_latest = false\n")
+	c, err := Load()
+	if err != nil || c.Models.FollowLatest {
+		t.Errorf("follow_latest = %v, err %v", c.Models.FollowLatest, err)
 	}
 }

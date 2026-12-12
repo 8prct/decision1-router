@@ -37,6 +37,12 @@ enabled = true
 levels = ["low", "medium", "high"]
 thresholds = [0.35, 0.65]
 
+[models]
+# Follow each tier's model family to the newest version your account lists, so a new release
+# such as gpt-6.4-astra or claude-opus-5-6 is used without editing this file. The models
+# under [tiers] are then the starting point and the fallback. Set to false to pin them.
+follow_latest = true
+
 [log]
 # Store the first 200 characters of each prompt in the decision log.
 log_prompts = true
@@ -63,7 +69,7 @@ not_for = "Open-ended architecture, subtle concurrency, or unknown-cause debuggi
 
 [tiers.strong]
 claude = "claude-opus-5-5"
-codex = "gpt-6.2-astra"
+codex = "gpt-6.3-astra"
 thinking = true
 effort = true
 aliases = ["opus", "strong", "astra"]
@@ -73,7 +79,7 @@ not_for = "Routine work with a clear implementation."
 
 [tiers.long]
 claude = "claude-fable-5-2"
-codex = "gpt-6.2-astra"
+codex = "gpt-6.3-astra"
 thinking = true
 effort = true
 aliases = ["fable", "long"]

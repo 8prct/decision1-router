@@ -17,6 +17,7 @@ import (
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/models"
 	"github.com/8prct/decision1-router/internal/record"
 	"github.com/8prct/decision1-router/internal/route"
 )
@@ -58,10 +59,13 @@ func (s *scriptedAsker) count() int {
 }
 
 type harness struct {
-	base  string
-	asker *scriptedAsker
-	mu    sync.Mutex
-	seen  [][]byte // request bodies the fake upstream received
+	models        *models.Catalog
+	modelList     string          // the /v1/models response; a 404 when empty
+	modelRequests []*http.Request // GET /v1/models requests the fake upstream received
+	base          string
+	asker         *scriptedAsker
+	mu            sync.Mutex
+	seen          [][]byte // request bodies the fake upstream received
 }
 
 func (h *harness) last() []byte {
@@ -102,8 +106,20 @@ func newHarnessWith(t *testing.T, tune func(*config.Config)) *harness {
 	record.LogPath = filepath.Join(root, "decisions.jsonl")
 	t.Cleanup(func() { record.StatusDir, record.LogPath = oldDir, oldLog })
 
-	h := &harness{asker: &scriptedAsker{tier: "fast"}}
+	h := &harness{asker: &scriptedAsker{tier: "fast"}, models: &models.Catalog{}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			h.mu.Lock()
+			h.modelRequests = append(h.modelRequests, r.Clone(context.Background()))
+			list := h.modelList
+			h.mu.Unlock()
+			if list == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			io.WriteString(w, list)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		h.mu.Lock()
 		h.seen = append(h.seen, body)
@@ -113,7 +129,7 @@ func newHarnessWith(t *testing.T, tune func(*config.Config)) *harness {
 	t.Cleanup(upstream.Close)
 	cfg := config.Default()
 	tune(cfg)
-	port, closeProxy, err := StartProxy(cfg, &route.Engine{Cfg: cfg, Asker: h.asker}, upstream.URL)
+	port, closeProxy, err := StartProxy(cfg, &route.Engine{Cfg: cfg, Asker: h.asker, Models: h.models}, upstream.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,5 +422,74 @@ func TestFirstTurnOfALargeConversationCanStillDowngrade(t *testing.T) {
 	h.post(t, "/v1/messages", freshTurn("sess1", big, "easy again"))
 	if got := h.lastModel(t); got != "claude-opus-5-5" {
 		t.Errorf("third turn model = %q; once the conversation is cached on a model, the guard applies", got)
+	}
+}
+
+func TestClaudeFetchesTheModelListOnceAndFollowsTheNewest(t *testing.T) {
+	h := newHarness(t)
+	h.mu.Lock()
+	h.modelList = `{"data":[{"type":"model","id":"claude-opus-5-6"},{"type":"model","id":"claude-opus-5-5"},{"type":"model","id":"claude-haiku-5-5"}],"has_more":false}`
+	h.mu.Unlock()
+
+	h.asker.script("strong", 0.9, false)
+	withAuth := func(body string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", h.base+"/v1/messages", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer user-token")
+		req.Header.Set("Anthropic-Version", "2023-06-01")
+		req.Header.Set("Anthropic-Beta", "oauth-2025-04-20")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	withAuth(freshTurn("sess1", "first", "find the deadlock"))
+
+	// The list is fetched in the background; wait for it to land.
+	deadline := time.Now().Add(3 * time.Second)
+	for h.models.Newest("claude", "claude-opus-5-5") != "claude-opus-5-6" {
+		if time.Now().After(deadline) {
+			t.Fatal("the model list was never fetched")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	withAuth(freshTurn("sess1", "second", "find another deadlock"))
+	if got := h.lastModel(t); got != "claude-opus-5-6" {
+		t.Errorf("model = %q, want the newest listed Opus", got)
+	}
+	withAuth(freshTurn("sess1", "third", "and another"))
+
+	h.mu.Lock()
+	requests := h.modelRequests
+	h.mu.Unlock()
+	if len(requests) != 1 {
+		t.Fatalf("model list fetched %d times, want once per session", len(requests))
+	}
+	got := requests[0]
+	if got.Header.Get("Authorization") != "Bearer user-token" || got.Header.Get("Anthropic-Version") != "2023-06-01" ||
+		got.Header.Get("Anthropic-Beta") != "oauth-2025-04-20" {
+		t.Errorf("the list must be fetched with the CLI's own credentials: %v", got.Header)
+	}
+	if got.Header.Get("Content-Length") != "" || got.Header.Get("Content-Type") != "" {
+		t.Errorf("request headers that do not apply to a GET were copied: %v", got.Header)
+	}
+
+	saved := &models.Catalog{}
+	saved.Load(filepath.Join(filepath.Dir(record.LogPath), "models.json"))
+	if got := saved.Newest("claude", "claude-opus-5-5"); got != "claude-opus-5-6" {
+		t.Errorf("the list should be saved for the next launch: %q", got)
+	}
+}
+
+func TestClaudeModelListFailureKeepsTheConfiguredModels(t *testing.T) {
+	h := newHarness(t) // the fake upstream answers /v1/models with 404
+	h.asker.script("strong", 0.9, false)
+	h.post(t, "/v1/messages", freshTurn("sess1", "first", "find the deadlock"))
+	time.Sleep(100 * time.Millisecond)
+	h.post(t, "/v1/messages", freshTurn("sess1", "second", "and another"))
+	if got := h.lastModel(t); got != "claude-opus-5-5" {
+		t.Errorf("model = %q, want the configured model when no list is available", got)
 	}
 }

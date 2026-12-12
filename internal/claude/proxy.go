@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/8prct/decision1-router/internal/config"
+	"github.com/8prct/decision1-router/internal/models"
 	"github.com/8prct/decision1-router/internal/proxy"
 	"github.com/8prct/decision1-router/internal/record"
 	"github.com/8prct/decision1-router/internal/route"
@@ -56,9 +58,11 @@ func (c *conversations) set(key string, p pinned) {
 // StartProxy starts the loopback proxy Claude Code is pointed at.
 func StartProxy(cfg *config.Config, eng *route.Engine, upstream string) (port int, closeFn func(), err error) {
 	convos := &conversations{byKey: map[string]pinned{}}
+	list := &modelList{eng: eng, upstream: upstream}
 	hooks := proxy.Hooks{
 		Rewrite: func(r *http.Request, body []byte) ([]byte, string) {
 			if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/v1/messages") {
+				record.Debugf("claude request %s %s", r.Method, r.URL.Path)
 				return body, upstream
 			}
 			// With D1_DEBUG the response is read back to confirm which model served it, so
@@ -66,7 +70,7 @@ func StartProxy(cfg *config.Config, eng *route.Engine, upstream string) (port in
 			if record.DebugEnabled() {
 				r.Header.Del("Accept-Encoding")
 			}
-			return rewrite(cfg, eng, convos, r, body), upstream
+			return rewrite(cfg, eng, convos, list, r, body), upstream
 		},
 	}
 	if record.DebugEnabled() {
@@ -75,7 +79,7 @@ func StartProxy(cfg *config.Config, eng *route.Engine, upstream string) (port in
 	return proxy.Start(hooks)
 }
 
-func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, r *http.Request, raw []byte) []byte {
+func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, list *modelList, r *http.Request, raw []byte) []byte {
 	b, err := Parse(raw)
 	if err != nil {
 		record.Debugf("claude passthrough, could not parse body: %v", err)
@@ -101,10 +105,11 @@ func rewrite(cfg *config.Config, eng *route.Engine, convos *conversations, r *ht
 		return raw
 	}
 
+	list.fetchOnce(r.Header)
 	key := ConversationKey(b)
 	state, known := convos.get(key)
 	if !known {
-		state = pinned{tier: cfg.Policy.DefaultTier, model: cfg.ModelFor("claude", cfg.Policy.DefaultTier)}
+		state = pinned{tier: cfg.Policy.DefaultTier, model: eng.ModelFor("claude", cfg.Policy.DefaultTier)}
 	}
 	// Token counting for the same turn must not be classified a second time.
 	var routed *route.Outcome
@@ -191,4 +196,54 @@ func (m *modelSniffer) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// modelList fetches Anthropic's model list once per session, so tiers can follow their
+// family to the newest model. Claude Code does not always request the list itself (it does
+// not in print mode), so the proxy asks, with the credentials Claude Code is already
+// sending. It runs in the background: the turn that starts it is never delayed, and until
+// it lands the list saved by an earlier session, or the configured model, is used.
+type modelList struct {
+	eng      *route.Engine
+	upstream string
+	once     sync.Once
+}
+
+func (m *modelList) fetchOnce(headers http.Header) {
+	if m.eng.Models == nil || !m.eng.Cfg.Models.FollowLatest {
+		return
+	}
+	m.once.Do(func() {
+		headers = headers.Clone()
+		for _, name := range []string{"Content-Length", "Content-Type", "Accept-Encoding", "Host"} {
+			headers.Del(name)
+		}
+		go m.fetch(headers)
+	})
+}
+
+func (m *modelList) fetch(headers http.Header) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(m.upstream, "/")+"/v1/models?limit=1000", nil)
+	if err != nil {
+		return
+	}
+	req.Header = headers
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		record.Debugf("claude model list: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		record.Debugf("claude model list: HTTP %d", resp.StatusCode)
+		return
+	}
+	ids := models.ClaudeListedIDs(body)
+	record.Debugf("claude model list: %d models", len(ids))
+	for _, line := range m.eng.SetModels("claude", ids) {
+		record.Debugf("%s", line)
+	}
 }

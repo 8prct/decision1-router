@@ -16,6 +16,7 @@ import (
 
 	"github.com/8prct/decision1-router/internal/config"
 	"github.com/8prct/decision1-router/internal/decision"
+	"github.com/8prct/decision1-router/internal/models"
 	"github.com/8prct/decision1-router/internal/record"
 	"github.com/8prct/decision1-router/internal/route"
 )
@@ -49,11 +50,13 @@ type seen struct {
 }
 
 type harness struct {
-	base   string
-	asker  *scriptedAsker
-	mu     sync.Mutex
-	seen   []seen
-	status int // status the fake upstreams answer /responses with
+	base    string
+	asker   *scriptedAsker
+	mu      sync.Mutex
+	seen    []seen
+	status  int    // status the fake upstreams answer /responses with
+	catalog string // the /models response; catalogJSON when empty
+	models  *models.Catalog
 }
 
 func (h *harness) last() seen {
@@ -90,7 +93,13 @@ func newHarness(t *testing.T) *harness {
 			status := h.status
 			h.mu.Unlock()
 			if strings.HasSuffix(r.URL.Path, "/models") {
-				io.WriteString(w, catalogJSON)
+				h.mu.Lock()
+				catalog := h.catalog
+				h.mu.Unlock()
+				if catalog == "" {
+					catalog = catalogJSON
+				}
+				io.WriteString(w, catalog)
 				return
 			}
 			if status != 200 {
@@ -106,7 +115,8 @@ func newHarness(t *testing.T) *harness {
 	}
 	chatgpt, api := upstream("chatgpt"), upstream("api")
 	cfg := config.Default()
-	port, closeProxy, err := StartProxy(cfg, &route.Engine{Cfg: cfg, Asker: h.asker}, "codex-test", chatgpt.URL+"/codex", api.URL+"/v1")
+	h.models = &models.Catalog{}
+	port, closeProxy, err := StartProxy(cfg, &route.Engine{Cfg: cfg, Asker: h.asker, Models: h.models}, "codex-test", chatgpt.URL+"/codex", api.URL+"/v1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +202,14 @@ func TestFollowUpReusesModelWithoutClassifying(t *testing.T) {
 		t.Error("a follow-up must not announce a routing decision again")
 	}
 	h.do(t, "POST", "/responses", followUp("d1-router", "other-conversation"))
-	if h.lastModel(t) != "gpt-6.2-astra" {
+	if h.lastModel(t) != "gpt-6.3-astra" {
 		t.Errorf("an unseen conversation should use the default tier, got %q", h.lastModel(t))
 	}
 }
 
 func TestNonSentinelPassesThrough(t *testing.T) {
 	h := newHarness(t)
-	raw := turn("gpt-6.2-astra", "k1", "do it")
+	raw := turn("gpt-6.3-astra", "k1", "do it")
 	_, body := h.do(t, "POST", "/responses", raw)
 	last := h.last()
 	if last.body != raw || last.host != "api" || last.path != "/v1/responses" {
@@ -254,7 +264,7 @@ func TestUnparseableBodyPassesThrough(t *testing.T) {
 func TestSentinelWithUnknownShapeUsesDefaultTier(t *testing.T) {
 	h := newHarness(t)
 	h.do(t, "POST", "/responses", `{"model":"d1-router","input":"just a string"}`)
-	if h.lastModel(t) != "gpt-6.2-astra" || h.asker.calls != 0 {
+	if h.lastModel(t) != "gpt-6.3-astra" || h.asker.calls != 0 {
 		t.Errorf("model = %q, classifier calls = %d", h.lastModel(t), h.asker.calls)
 	}
 }
@@ -274,7 +284,7 @@ func TestArgs(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	for _, user := range [][]string{{"--model", "gpt-6.2-astra"}, {"-m", "gpt-6.2-astra"}, {"--model=gpt-6.2-astra", "x"}} {
+	for _, user := range [][]string{{"--model", "gpt-6.3-astra"}, {"-m", "gpt-6.3-astra"}, {"--model=gpt-6.3-astra", "x"}} {
 		got := Args(base, user)
 		if !slices.Equal(got, slices.Concat(overrides, user)) {
 			t.Errorf("a model the user passed must win: %q", got)
@@ -303,7 +313,7 @@ func TestRoutedEffortReplacesTheCLISetting(t *testing.T) {
 	if got := lastEffort(t, h); got != "high" {
 		t.Errorf("upstream effort = %q, want the routed level (the CLI asked for xhigh)", got)
 	}
-	if !strings.Contains(body, "[d1] routed this turn to gpt-6.2-astra, effort high (classifier, confidence 0.90).") {
+	if !strings.Contains(body, "[d1] routed this turn to gpt-6.3-astra, effort high (classifier, confidence 0.90).") {
 		t.Errorf("announcement should name the effort:\n%s", body)
 	}
 	if st := record.ReadStatus("codex-test"); st == nil || st.Effort != "high" {
@@ -366,12 +376,49 @@ func TestFirstTurnOfALargeSessionCanStillDowngrade(t *testing.T) {
 	}
 	h.asker.script("strong", 0.9, false)
 	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "now a hard one", 1))
-	if got := h.lastModel(t); got != "gpt-6.2-astra" {
+	if got := h.lastModel(t); got != "gpt-6.3-astra" {
 		t.Errorf("second turn model = %q, want an upgrade", got)
 	}
 	h.asker.script("fast", 0.0, false)
 	h.do(t, "POST", "/responses", strings.Replace(first, "rename foo", "easy again", 1))
-	if got := h.lastModel(t); got != "gpt-6.2-astra" {
+	if got := h.lastModel(t); got != "gpt-6.3-astra" {
 		t.Errorf("third turn model = %q; once the conversation is cached on a model, the guard applies", got)
+	}
+}
+
+func TestCodexFollowsTheNewestModelItsAccountLists(t *testing.T) {
+	h := newHarness(t)
+	h.catalog = `{"models":[
+		{"slug":"gpt-6.4-astra","visibility":"list","supported_in_api":true},
+		{"slug":"gpt-6.3-astra","visibility":"list","supported_in_api":true},
+		{"slug":"gpt-6.2-sol","visibility":"list","supported_in_api":true},
+		{"slug":"gpt-6.5-astra","visibility":"hide","supported_in_api":true},
+		{"slug":"gpt-6-luna","visibility":"list","supported_in_api":true}]}`
+
+	// Before Codex has fetched its model list, the configured model is used.
+	h.asker.script("strong", 0.9, false)
+	h.do(t, "POST", "/responses", turn("d1-router", "before", "find the deadlock"))
+	if got := h.lastModel(t); got != "gpt-6.3-astra" {
+		t.Errorf("before the list: model = %q", got)
+	}
+
+	h.do(t, "GET", "/models", "")
+	_, body := h.do(t, "POST", "/responses", turn("d1-router", "after", "find the deadlock"))
+	if got := h.lastModel(t); got != "gpt-6.4-astra" {
+		t.Errorf("after the list: model = %q, want the newest listed Astra (a hidden one does not count)", got)
+	}
+	if !strings.Contains(body, "routed this turn to gpt-6.4-astra") {
+		t.Errorf("the announcement should name the model actually used:\n%s", body)
+	}
+	h.asker.script("balanced", 0.9, false)
+	h.do(t, "POST", "/responses", turn("d1-router", "everyday", "add a test"))
+	if got := h.lastModel(t); got != "gpt-6.2-sol" {
+		t.Errorf("balanced model = %q", got)
+	}
+
+	saved := &models.Catalog{}
+	saved.Load(filepath.Join(filepath.Dir(record.LogPath), "models.json"))
+	if got := saved.Newest("codex", "gpt-6.3-astra"); got != "gpt-6.4-astra" {
+		t.Errorf("the list should be saved for the next launch: %q", got)
 	}
 }
