@@ -25,6 +25,7 @@ Everything `d1` reads: the config file, environment variables, and the files it 
 | `effort.enabled` | `true` | Choose the effort level per turn. When off, the CLI's own setting is always kept. |
 | `effort.levels` | `["low", "medium", "high"]` | Effort levels, lowest first. Add `xhigh` or `max` if your models accept them. |
 | `effort.thresholds` | `[0.35, 0.65]` | `reasoning_required` score at which each next level starts; one fewer value than `levels`, ascending, within 0–1. |
+| `models.follow_latest` | `true` | Move each tier to the newest model of its family that your account lists, never to an older one. The tier models below are the starting point and the fallback. `false` uses them exactly as written. |
 | `log.log_prompts` | `true` | Store the first 200 characters of each prompt in the decision log. Per-session status files keep prompts regardless. |
 | `tiers.<name>.claude` / `.codex` | see below | Model id the tier maps to for each CLI. |
 | `tiers.<name>.thinking` / `.effort` | see below | Whether the Claude model accepts `thinking` and `effort`; unsupported fields are stripped from the request. |
@@ -39,8 +40,8 @@ Default tiers:
 |---|---|---|---|---|
 | `fast` | `claude-haiku-5-5` | `gpt-6-luna` | no / no | haiku, fast, luna |
 | `balanced` | `claude-sonnet-5-5` | `gpt-6.2-sol` | yes / yes | sonnet, balanced, sol |
-| `strong` | `claude-opus-5-5` | `gpt-6.2-astra` | yes / yes | opus, strong, astra |
-| `long` | `claude-fable-5-2` | `gpt-6.2-astra` | yes / yes | fable, long |
+| `strong` | `claude-opus-5-5` | `gpt-6.3-astra` | yes / yes | opus, strong, astra |
+| `long` | `claude-fable-5-2` | `gpt-6.3-astra` | yes / yes | fable, long |
 
 ## Environment variables
 
@@ -62,6 +63,7 @@ Default tiers:
 | `~/.config/d1-router/config.toml` | Configuration. |
 | `~/.config/d1-router/env` | API keys. |
 | `~/.jev-router.env` | jev-router's key file; read for a TypeSafe key only, if present. |
+| `~/.local/state/d1-router/models.json` | The model lists last seen for each CLI, so a session starts on the newest models before the CLI has fetched its own list. |
 | `~/.local/state/d1-router/decisions.jsonl` | Decision log read by `d1 stats`. Rotated to `.1` past 10 MB. |
 | `~/.local/state/d1-router/debug.log` | Debug lines, when `D1_DEBUG` is set. |
 | `~/.local/state/d1-router/sessions/<session>.json` | Latest status per session, read by the status line and `d1 explain`. Removed after 7 days. |

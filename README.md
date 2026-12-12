@@ -66,7 +66,7 @@ Without a key, `d1` says so in one line and starts the CLI with no routing.
 | You want to | Do this |
 |---|---|
 | See what was chosen in Claude Code | Look at the status line: `claude-opus-5-5 · high (p=0.91)` is the model, the effort and the classifier's confidence. |
-| See what was chosen in Codex | Each routed turn starts with `[d1] routed this turn to gpt-6.2-astra, effort high (classifier, confidence 0.91).` |
+| See what was chosen in Codex | Each routed turn starts with `[d1] routed this turn to gpt-6.3-astra, effort high (classifier, confidence 0.91).` |
 | Know why | `d1 explain` in another terminal, or `! d1 explain` inside Claude Code. |
 | Force a model for one turn | Say so in the prompt: "use opus", "switch to haiku". |
 | Turn routing off for a while | Pick any concrete model in the picker. Pick **D1 Router** again to resume. |
@@ -122,10 +122,10 @@ Out of the box:
 |---|---|---|---|
 | `fast` | `claude-haiku-5-5` | `gpt-6-luna` | Trivial, mechanical or purely factual work |
 | `balanced` | `claude-sonnet-5-5` | `gpt-6.2-sol` | Ordinary engineering with a clear, bounded shape |
-| `strong` | `claude-opus-5-5` | `gpt-6.2-astra` | Hard reasoning, ambiguity or high blast radius |
-| `long` | `claude-fable-5-2` | `gpt-6.2-astra` | Very large or long-running work (off by default) |
+| `strong` | `claude-opus-5-5` | `gpt-6.3-astra` | Hard reasoning, ambiguity or high blast radius |
+| `long` | `claude-fable-5-2` | `gpt-6.3-astra` | Very large or long-running work (off by default) |
 
-For Codex this follows OpenAI's GPT-6.2 lineup: Sol is the everyday coding model and Astra the most capable, so `long` uses Astra too. To force a tier in a prompt, name it or its model family: "use haiku", "use sol", "use astra", "switch to opus".
+For Codex this follows OpenAI's lineup: Sol is the everyday coding model and Astra the most capable, so `long` uses Astra too. To force a tier in a prompt, name it or its model family: "use haiku", "use sol", "use astra", "switch to opus".
 
 To change any of it:
 
@@ -133,7 +133,14 @@ To change any of it:
 2. Edit the models, thresholds or tier descriptions, then try prompts with `d1 route "…"`. It writes nothing, so you can repeat it freely.
 3. After real use, `d1 stats` shows whether the changes did what you wanted.
 
-When a new model comes out, point a tier at it in the config: models are plain strings, so no rebuild is needed. Codex's own model picker (`/model`) lists every model your account can use.
+**New models are picked up automatically.** Each tier follows its model family to the newest version your account offers: when OpenAI lists a `gpt-6.4-astra` or Anthropic a `claude-opus-5-6`, the `strong` tier moves to it with no config change and no rebuild. It never moves to an older model than the one configured.
+
+- **Codex:** `d1` reads the model list Codex downloads at startup (and Codex's cached copy before that).
+- **Claude Code:** `d1` fetches Anthropic's model list once per session, in the background, with the login Claude Code is already using.
+- **Seeing a switch:** the status line, the `[d1] routed …` line and `d1 explain` all show the model actually used; with `D1_DEBUG` set, the debug log records each tier a new list moves.
+- **Pinning:** set `follow_latest = false` under `[models]` to use the tier models exactly as written.
+
+You only need to edit the config when a family is renamed or repositioned, as when Sol stopped being OpenAI's strongest model.
 
 ## Documentation
 

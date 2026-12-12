@@ -99,6 +99,9 @@ enabled = true
 levels = ["low", "medium", "high"]   # lowest first
 thresholds = [0.35, 0.65]            # reasoning_required score at which the next level starts
 
+[models]
+follow_latest = true                 # tiers follow their model family to the newest listed
+
 [log]
 log_prompts = true
 
@@ -113,11 +116,13 @@ signals = ["Rename, reformat, comment, or run one obvious command"]
 not_for = "Design judgement or multi-file reasoning."
 
 [tiers.balanced]   # claude-sonnet-5-5 / gpt-6.2-sol,   thinking+effort true, aliases sonnet|balanced|sol
-[tiers.strong]     # claude-opus-5-5   / gpt-6.2-astra, aliases opus|strong|astra
-[tiers.long]       # claude-fable-5-2  / gpt-6.2-astra, aliases fable|long
+[tiers.strong]     # claude-opus-5-5   / gpt-6.3-astra, aliases opus|strong|astra
+[tiers.long]       # claude-fable-5-2  / gpt-6.3-astra, aliases fable|long
 
 [questions]        # instructions for tier, task_complexity, reasoning_required, tool_complexity
 ```
+
+**Model families:** with `models.follow_latest` on, a tier's configured model is a family plus a version (`gpt-6.3-astra` is family `astra`, version 6.3; `claude-opus-5-5` is family `opus`, version 5.5; a dated suffix such as `-20251001` is ignored). The tier runs on the highest version of that family in the account's model list, compared numerically (6.10 is newer than 6.9), and never on a lower one than configured; an id that names no family (`gpt-reserve`) is used as written. Codex lists come from the `/models` response the proxy already rewrites (only `visibility: "list"` entries usable through the API), seeded at launch from `~/.codex/models_cache.json`. Claude lists come from `GET /v1/models?limit=1000`, which the proxy sends once per session in the background with the headers of the first routed request, because Claude Code does not request the list itself in print mode. Lists are saved to `~/.local/state/d1-router/models.json` (0600) for the next launch.
 
 **Files written at runtime:** status per session in `~/.local/state/d1-router/sessions/<session>.json` (dir 0700 and refused if it is a symlink or owned by another user, file 0600, last 20 decisions as `history`, files older than 7 days pruned on first write); decision log appended to `~/.local/state/d1-router/decisions.jsonl` (0600; when it exceeds 10 MB it is renamed to `decisions.jsonl.1`, replacing any previous one).
 
